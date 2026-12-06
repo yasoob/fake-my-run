@@ -70,6 +70,23 @@ export function makeOutAndBack(coords: [number, number][]): [number, number][] {
   return [...coords, ...coords.slice(0, -1).reverse()];
 }
 
+export function downsampleWaypoints(
+  coords: [number, number][],
+  maxPoints: number = 30
+): [number, number][] {
+  if (coords.length <= maxPoints) return [...coords];
+  if (maxPoints <= 1) return [coords[0]];
+  if (maxPoints === 2) return [coords[0], coords[coords.length - 1]];
+
+  const sampled: [number, number][] = [];
+  const lastIndex = coords.length - 1;
+  for (let i = 0; i < maxPoints; i++) {
+    const idx = Math.round((i * lastIndex) / (maxPoints - 1));
+    sampled.push(coords[idx]);
+  }
+  return sampled;
+}
+
 function polylineDistanceMeters(coords: [number, number][]): number {
   let total = 0;
   for (let i = 1; i < coords.length; i++) {

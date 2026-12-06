@@ -1,7 +1,13 @@
 export type AnalyticsEventName =
   | "download_gpx"
+  | "download_fit"
+  | "download_overlay_png"
+  | "open_overlay_modal"
   | "align_path_to_road"
+  | "align_path_error"
   | "select_draw_mode"
+  | "select_sport"
+  | "apply_distance_preset"
   | "toggle_markers"
   | "clear_markers"
   | "save_access_token"

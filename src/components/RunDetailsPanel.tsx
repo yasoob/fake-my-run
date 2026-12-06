@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import * as Accordion from "@radix-ui/react-accordion";
 import { Calendar } from "@/components/ui/calendar";
 import { Slider } from "@/components/ui/slider";
 import {
@@ -7,7 +8,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
-import { CalendarIcon } from "lucide-react";
+import { CalendarIcon, ChevronDown, Image, Watch } from "lucide-react";
 import { format } from "date-fns";
 import distanceIcon from "../assets/distance.svg";
 import durationIcon from "../assets/duration.svg";
@@ -20,10 +21,14 @@ import {
   formatDuration,
   formatElevation,
   formatPaceOrSpeed,
+  paceToSpeedKmh,
+  speedKmhToPace,
+  type RealismSettings,
   type SportType,
   type UnitSystem,
 } from "../lib/activity";
 import type { ActivityDetails } from "../lib/gpx";
+import { trackEvent } from "../lib/gtag";
 
 interface RunDetailsPanelProps {
   sport: SportType;
@@ -31,13 +36,20 @@ interface RunDetailsPanelProps {
   pointCount: number;
   pace: number;
   setPace: (v: number) => void;
-  paceVariability: number;
-  setPaceVariability: (v: number) => void;
+  realism: RealismSettings;
+  onRealismChange: (patch: Partial<RealismSettings>) => void;
+  details: ActivityDetails;
+  onDetailsChange: (next: ActivityDetails) => void;
   distance: number;
   duration: number;
   elevation: number;
-  onDownload: (runDetails: ActivityDetails) => void;
+  onDownloadGpx: () => void;
+  onDownloadFit: () => void;
+  onOpenOverlay: () => void;
 }
+
+const CYCLING_MIN_SPEED_KMH = 10;
+const CYCLING_MAX_SPEED_KMH = 55;
 
 const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
   sport,
@@ -45,37 +57,50 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
   pointCount,
   pace,
   setPace,
-  paceVariability,
-  setPaceVariability,
+  realism,
+  onRealismChange,
+  details,
+  onDetailsChange,
   distance,
   duration,
   elevation,
-  onDownload,
+  onDownloadGpx,
+  onDownloadFit,
+  onOpenOverlay,
 }) => {
   const sportConfig = SPORT_CONFIGS[sport];
   const isSpeedMetric = sportConfig.metricKind === "speed";
   const canDownload = pointCount >= 2;
 
-  const [date, setDate] = useState<Date>(new Date());
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  const [runName, setRunName] = useState(sportConfig.defaultName);
-  const [time, setTime] = useState("07:00");
-  const [description, setDescription] = useState("");
   const [isTermsOpen, setIsTermsOpen] = useState(false);
 
-  const handleDownload = () => {
-    if (!canDownload) return;
-    onDownload({
-      name: runName,
-      date,
-      time,
-      description,
-    });
-  };
+  const clampedSpeedKmh = Math.min(
+    CYCLING_MAX_SPEED_KMH,
+    Math.max(CYCLING_MIN_SPEED_KMH, Number(paceToSpeedKmh(pace).toFixed(1)))
+  );
+  const clampedPace = Math.min(
+    sportConfig.maxPaceMinPerKm,
+    Math.max(sportConfig.minPaceMinPerKm, pace)
+  );
+
+  const sensorSummaryParts: string[] = [];
+  if (realism.includeHeartRate) {
+    sensorSummaryParts.push(`HR ${realism.avgHeartRate}`);
+  }
+  if (realism.includeCadence) {
+    sensorSummaryParts.push(`${realism.avgCadence} ${sportConfig.cadenceUnit}`);
+  }
+  const sensorStatusPill =
+    sensorSummaryParts.length > 0
+      ? sensorSummaryParts.join(" · ")
+      : realism.gpsJitterMeters > 0 || realism.elevationAdjustedPace
+        ? "GPS"
+        : "Off";
 
   return (
     <>
-      <h2 className="text-xl font-bold">Run Details</h2>
+      <h2 className="text-xl font-bold">{sportConfig.label} Details</h2>
       <div className="bg-gray-100 p-4 rounded">
         <div className="grid grid-cols-2 gap-4 text-sm">
           <div className="flex items-center gap-4">
@@ -118,6 +143,7 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
           </div>
         </div>
       </div>
+
       <div>
         <div className="flex items-center justify-between mb-2">
           <label className="block mb-1 font-medium">
@@ -127,36 +153,221 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
             {formatPaceOrSpeed(pace, sport, units)}
           </p>
         </div>
-        <Slider
-          value={[pace]}
-          onValueChange={(values) => setPace(values[0])}
-          max={sportConfig.maxPaceMinPerKm}
-          min={sportConfig.minPaceMinPerKm}
-          step={0.1}
-          className="w-full"
-        />
+        {isSpeedMetric ? (
+          <Slider
+            value={[clampedSpeedKmh]}
+            onValueChange={(values) => setPace(speedKmhToPace(values[0]))}
+            min={CYCLING_MIN_SPEED_KMH}
+            max={CYCLING_MAX_SPEED_KMH}
+            step={0.5}
+            className="w-full"
+          />
+        ) : (
+          <Slider
+            value={[clampedPace]}
+            onValueChange={(values) => setPace(values[0])}
+            min={sportConfig.minPaceMinPerKm}
+            max={sportConfig.maxPaceMinPerKm}
+            step={0.1}
+            className="w-full"
+          />
+        )}
       </div>
+
       <div>
         <div className="flex items-center justify-between mb-2">
           <label className="block mb-1 font-medium">Pace Variability</label>
-          <p className="text-sm text-right">{paceVariability.toFixed(0)}%</p>
+          <p className="text-sm text-right">
+            {realism.paceVariability.toFixed(0)}%
+          </p>
         </div>
         <Slider
-          value={[paceVariability]}
-          onValueChange={(values) => setPaceVariability(values[0])}
+          value={[realism.paceVariability]}
+          onValueChange={(values) =>
+            onRealismChange({ paceVariability: values[0] })
+          }
           max={50}
           min={0}
           step={1}
           className="w-full"
         />
       </div>
+
+      <Accordion.Root type="single" collapsible>
+        <Accordion.Item
+          value="realism-sensors"
+          className="rounded border border-gray-200 bg-gray-50 overflow-hidden"
+        >
+          <Accordion.Header>
+            <Accordion.Trigger className="w-full flex items-center justify-between px-3 py-2.5 text-left text-sm font-medium text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer group">
+              <span>Realism &amp; Sensors</span>
+              <span className="flex items-center gap-2">
+                <span className="rounded-full bg-white border border-gray-200 px-2 py-0.5 text-xs font-medium text-gray-600">
+                  {sensorStatusPill}
+                </span>
+                <ChevronDown className="w-4 h-4 text-gray-400 transition-transform duration-200 group-data-[state=open]:rotate-180" />
+              </span>
+            </Accordion.Trigger>
+          </Accordion.Header>
+          <Accordion.Content className="border-t border-gray-200 bg-white px-3 py-3 space-y-3.5 text-sm">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="realism-hr"
+                  className="font-medium text-gray-700 cursor-pointer"
+                >
+                  Heart Rate
+                </label>
+                <div className="flex items-center gap-2">
+                  {realism.includeHeartRate && (
+                    <span className="text-xs font-medium text-gray-600">
+                      {realism.avgHeartRate} bpm
+                    </span>
+                  )}
+                  <input
+                    id="realism-hr"
+                    type="checkbox"
+                    checked={realism.includeHeartRate}
+                    onChange={(e) => {
+                      trackEvent("toggle_realism", {
+                        setting: "heart_rate",
+                        enabled: e.target.checked,
+                      });
+                      onRealismChange({ includeHeartRate: e.target.checked });
+                    }}
+                    className="accent-red-500 h-4 w-4 cursor-pointer"
+                  />
+                </div>
+              </div>
+              {realism.includeHeartRate && (
+                <Slider
+                  value={[
+                    Math.min(
+                      sportConfig.hrRange[1],
+                      Math.max(sportConfig.hrRange[0], realism.avgHeartRate)
+                    ),
+                  ]}
+                  onValueChange={(values) =>
+                    onRealismChange({ avgHeartRate: values[0] })
+                  }
+                  min={sportConfig.hrRange[0]}
+                  max={sportConfig.hrRange[1]}
+                  step={1}
+                  className="w-full"
+                />
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label
+                  htmlFor="realism-cadence"
+                  className="font-medium text-gray-700 cursor-pointer"
+                >
+                  Cadence
+                </label>
+                <div className="flex items-center gap-2">
+                  {realism.includeCadence && (
+                    <span className="text-xs font-medium text-gray-600">
+                      {realism.avgCadence} {sportConfig.cadenceUnit}
+                    </span>
+                  )}
+                  <input
+                    id="realism-cadence"
+                    type="checkbox"
+                    checked={realism.includeCadence}
+                    onChange={(e) => {
+                      trackEvent("toggle_realism", {
+                        setting: "cadence",
+                        enabled: e.target.checked,
+                      });
+                      onRealismChange({ includeCadence: e.target.checked });
+                    }}
+                    className="accent-red-500 h-4 w-4 cursor-pointer"
+                  />
+                </div>
+              </div>
+              {realism.includeCadence && (
+                <Slider
+                  value={[
+                    Math.min(
+                      sportConfig.cadenceRange[1],
+                      Math.max(sportConfig.cadenceRange[0], realism.avgCadence)
+                    ),
+                  ]}
+                  onValueChange={(values) =>
+                    onRealismChange({ avgCadence: values[0] })
+                  }
+                  min={sportConfig.cadenceRange[0]}
+                  max={sportConfig.cadenceRange[1]}
+                  step={1}
+                  className="w-full"
+                />
+              )}
+            </div>
+
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="realism-gps-drift"
+                className="font-medium text-gray-700 cursor-pointer"
+              >
+                GPS Drift (1.5m)
+              </label>
+              <input
+                id="realism-gps-drift"
+                type="checkbox"
+                checked={realism.gpsJitterMeters > 0}
+                onChange={(e) => {
+                  trackEvent("toggle_realism", {
+                    setting: "gps_drift",
+                    enabled: e.target.checked,
+                  });
+                  onRealismChange({
+                    gpsJitterMeters: e.target.checked ? 1.5 : 0,
+                  });
+                }}
+                className="accent-red-500 h-4 w-4 cursor-pointer"
+              />
+            </div>
+
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="realism-elev-pace"
+                className="font-medium text-gray-700 cursor-pointer"
+              >
+                Elevation-Adjusted Pace
+              </label>
+              <input
+                id="realism-elev-pace"
+                type="checkbox"
+                checked={realism.elevationAdjustedPace}
+                onChange={(e) => {
+                  trackEvent("toggle_realism", {
+                    setting: "elevation_adjusted_pace",
+                    enabled: e.target.checked,
+                  });
+                  onRealismChange({
+                    elevationAdjustedPace: e.target.checked,
+                  });
+                }}
+                className="accent-red-500 h-4 w-4 cursor-pointer"
+              />
+            </div>
+          </Accordion.Content>
+        </Accordion.Item>
+      </Accordion.Root>
+
       <div>
-        <label className="block mb-1 font-medium">Run Name</label>
+        <label className="block mb-1 font-medium">
+          {sportConfig.label} Name
+        </label>
         <input
           type="text"
           placeholder={sportConfig.defaultName}
-          value={runName}
-          onChange={(e) => setRunName(e.target.value)}
+          value={details.name}
+          onChange={(e) =>
+            onDetailsChange({ ...details, name: e.target.value })
+          }
           className="border px-2 py-1 w-full rounded"
         />
       </div>
@@ -169,15 +380,22 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
               className="w-full justify-start text-left font-normal border px-2 py-1 rounded"
             >
               <CalendarIcon className="mr-2 h-4 w-4" />
-              {date ? format(date, "PPP") : <span>Pick a date</span>}
+              {details.date ? (
+                format(details.date, "PPP")
+              ) : (
+                <span>Pick a date</span>
+              )}
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-auto p-0">
             <Calendar
               mode="single"
-              selected={date}
+              selected={details.date}
               onSelect={(selectedDate) => {
-                setDate(selectedDate || new Date());
+                onDetailsChange({
+                  ...details,
+                  date: selectedDate || new Date(),
+                });
                 setIsCalendarOpen(false);
               }}
               autoFocus
@@ -189,8 +407,10 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
         <label className="block mb-1 font-medium">Time</label>
         <input
           type="time"
-          value={time}
-          onChange={(e) => setTime(e.target.value)}
+          value={details.time}
+          onChange={(e) =>
+            onDetailsChange({ ...details, time: e.target.value })
+          }
           className="border px-2 py-1 w-full rounded"
         />
       </div>
@@ -199,23 +419,47 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
         <textarea
           className="border px-2 py-1 w-full rounded"
           rows={3}
-          placeholder="Great morning run through the park..."
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
+          placeholder={`Great morning ${sportConfig.label.toLowerCase()} through the park...`}
+          value={details.description}
+          onChange={(e) =>
+            onDetailsChange({ ...details, description: e.target.value })
+          }
         />
       </div>
+
       <div>
         <button
           type="button"
           disabled={!canDownload}
-          className="w-full bg-red-500 text-white font-bold py-2 rounded hover:bg-red-600 hover:cursor-pointer disabled:opacity-50 disabled:hover:bg-red-500 disabled:cursor-not-allowed"
-          onClick={handleDownload}
+          className="w-full bg-red-500 text-white font-bold py-2.5 rounded hover:bg-red-600 hover:cursor-pointer disabled:opacity-50 disabled:hover:bg-red-500 disabled:cursor-not-allowed transition-colors"
+          onClick={onDownloadGpx}
         >
-          Download GPX file
+          Download GPX
         </button>
+
+        <div className="grid grid-cols-2 gap-2 mt-2">
+          <button
+            type="button"
+            disabled={!canDownload}
+            onClick={onDownloadFit}
+            className="inline-flex items-center justify-center gap-1.5 rounded border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-900 hover:bg-gray-100 hover:cursor-pointer disabled:opacity-50 disabled:hover:bg-white disabled:cursor-not-allowed transition-colors"
+          >
+            <Watch className="w-4 h-4 shrink-0" />
+            Download FIT
+          </button>
+          <button
+            type="button"
+            onClick={onOpenOverlay}
+            className="inline-flex items-center justify-center gap-1.5 rounded border border-red-300 bg-red-50 px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-100 hover:cursor-pointer transition-colors"
+          >
+            <Image className="w-4 h-4 shrink-0" />
+            Stats Overlay PNG
+          </button>
+        </div>
+
         {!canDownload && (
           <p className="text-xs text-gray-600 text-center mt-2">
-            Click at least 2 points on the map to generate your GPX
+            Tap at least 2 points on the map to export GPX or FIT
           </p>
         )}
         <p className="text-xs text-gray-600 text-center mt-2">

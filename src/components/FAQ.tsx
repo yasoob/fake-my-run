@@ -72,6 +72,27 @@ const faqs = [
     answer:
       'Log in to Garmin Connect, go to Activities, click "Import" in the top right, then select your .gpx file. Garmin will process it and add it to your activity history with all the route and pace data.',
   },
+  {
+    question:
+      "Can I create a transparent Strava stats overlay PNG for Instagram Stories?",
+    answer:
+      "Yes. Open the Stats Overlay PNG studio to generate a high-resolution transparent PNG sticker, 9:16 Instagram Story, or 1:1 square graphic with your distance, pace or speed, time, elevation, and optional route trace. You can even create a stats-only overlay without drawing a route.",
+  },
+  {
+    question: "Does Fake My Run support cycling, walking, and hiking?",
+    answer:
+      "Yes. Switch between Run, Ride, Walk, and Hike in the activity selector. Each sport automatically adjusts road-snapping profiles, pace or speed units (km/h and mph for rides), and realistic heart rate and cadence defaults.",
+  },
+  {
+    question: "Can I export FIT files with heart rate and cadence?",
+    answer:
+      "Yes. Expand the Realism & Sensors section to customize heart rate, cadence, GPS drift, and elevation-adjusted pace, then download a Garmin FIT 2.0 (.fit) or GPX (.gpx) activity file ready for Strava and Garmin Connect.",
+  },
+  {
+    question: "Can I upload and edit an existing GPX file?",
+    answer:
+      "Yes. Click Import GPX on the map to load any existing .gpx track, inspect or adjust its sport, pace, date, description, and sensor settings, re-align it to roads, and re-export as GPX, FIT, or a transparent stats overlay PNG.",
+  },
 ];
 
 export function FAQ() {

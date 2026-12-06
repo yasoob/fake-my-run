@@ -18,6 +18,7 @@ import {
 import {
   chunkWaypoints,
   closeLoop,
+  downsampleWaypoints,
   generateCircleCoordinates,
   generateHeartCoordinates,
   generateStarCoordinates,
@@ -143,6 +144,23 @@ describe("route geometry helpers", () => {
       [-74.01, 40.69],
       [-74.02, 40.69],
     ]);
+  });
+
+  test("downsampleWaypoints caps large tracks at maxPoints while preserving start and end", () => {
+    const shortTrack: [number, number][] = Array.from({ length: 12 }, (_, i) => [
+      -74.02 + i * 0.001,
+      40.69,
+    ]);
+    expect(downsampleWaypoints(shortTrack, 30)).toEqual(shortTrack);
+
+    const longTrack: [number, number][] = Array.from({ length: 250 }, (_, i) => [
+      -74.02 + i * 0.0005,
+      40.69 + i * 0.0002,
+    ]);
+    const sampled = downsampleWaypoints(longTrack, 30);
+    expect(sampled).toHaveLength(30);
+    expect(sampled[0]).toEqual(longTrack[0]);
+    expect(sampled[sampled.length - 1]).toEqual(longTrack[longTrack.length - 1]);
   });
 
   test("shape generators scale 5K circle, heart, and star within 2% tolerance", () => {

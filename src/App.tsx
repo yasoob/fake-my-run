@@ -14,7 +14,7 @@ import type {
   MapMouseEvent,
 } from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
-import { Undo2, Repeat, ArrowLeftRight } from "lucide-react";
+import { Undo2, Repeat, ArrowLeftRight, Upload, X } from "lucide-react";
 import { LocationSearch } from "./components/LocationSearch";
 import RunDetailsPanel from "./components/RunDetailsPanel";
 import DrawTool from "./components/DrawTool";
@@ -27,6 +27,7 @@ import MapErrorBoundary from "./components/MapErrorBoundary";
 import {
   chunkWaypoints,
   closeLoop,
+  downsampleWaypoints,
   makeOutAndBack,
   generateCircleCoordinates,
   generateHeartCoordinates,
@@ -39,6 +40,7 @@ import {
   calculateElevationGain,
   calculateTotalDistance,
   detectDefaultUnits,
+  formatDistance,
   type DrawMode,
   type RealismSettings,
   type SportType,
@@ -48,16 +50,37 @@ import { simulateTrackPoints } from "./lib/trackSimulation";
 import {
   buildActivityGpx,
   combineDateAndTime,
+  parseGpxFile,
   type ActivityDetails,
 } from "./lib/gpx";
+import { encodeFitActivity } from "./lib/fit";
 import { trackEvent } from "./lib/gtag";
 
 const ProfileCharts = lazy(() => import("./components/ProfileCharts"));
+const OverlayDialog = lazy(() => import("./components/OverlayDialog"));
 
 const INITIAL_CENTER: [number, number] = [-74.0242, 40.6941];
 const INITIAL_ZOOM = 13;
 const DEFAULT_ACCESS_TOKEN =
   "pk.eyJ1IjoieWFzb29iIiwiYSI6ImNtZHBtMGl3djBlZ2oyaW43ZDZ1MzE5M2YifQ.PLBwTXqAkzkX2EW5Kp67uw";
+
+const DEFAULT_ACTIVITY_NAMES = new Set(
+  Object.values(SPORT_CONFIGS).map((config) => config.defaultName)
+);
+
+type AlignErrorReason =
+  | "unauthorized"
+  | "http_error"
+  | "empty_route"
+  | "network_error";
+
+class AlignRouteError extends Error {
+  reason: AlignErrorReason;
+  constructor(reason: AlignErrorReason, message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
 
 interface AppState {
   waypoints: [number, number][];
@@ -84,11 +107,21 @@ type AppAction =
         elevations: number[];
       };
     }
+  | {
+      type: "IMPORT_ROUTE";
+      payload: {
+        sport: SportType;
+        pace: number;
+        waypoints: [number, number][];
+        snappedTrack: [number, number][];
+        elevations: number[];
+      };
+    }
   | { type: "SET_LOADING_ROUTE"; payload: boolean }
   | { type: "SET_SPORT"; payload: SportType }
   | { type: "SET_UNITS"; payload: UnitSystem }
   | { type: "SET_PACE"; payload: number }
-  | { type: "SET_PACE_VARIABILITY"; payload: number }
+  | { type: "SET_REALISM"; payload: Partial<RealismSettings> }
   | { type: "SET_ELEVATIONS"; payload: number[] }
   | { type: "SET_DRAW_MODE"; payload: DrawMode }
   | { type: "SET_SHOW_MARKERS"; payload: boolean }
@@ -143,6 +176,22 @@ function appReducer(state: AppState, action: AppAction): AppState {
         snappedTrack: action.payload.snappedTrack,
         elevations: action.payload.elevations,
       };
+    case "IMPORT_ROUTE": {
+      const config = SPORT_CONFIGS[action.payload.sport];
+      return {
+        ...state,
+        sport: action.payload.sport,
+        pace: action.payload.pace,
+        waypoints: action.payload.waypoints,
+        snappedTrack: action.payload.snappedTrack,
+        elevations: action.payload.elevations,
+        realism: {
+          ...state.realism,
+          avgHeartRate: config.defaultHeartRate,
+          avgCadence: config.defaultCadence,
+        },
+      };
+    }
     case "SET_LOADING_ROUTE":
       return { ...state, isLoadingRoute: action.payload };
     case "SET_SPORT": {
@@ -162,10 +211,10 @@ function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, units: action.payload };
     case "SET_PACE":
       return { ...state, pace: action.payload };
-    case "SET_PACE_VARIABILITY":
+    case "SET_REALISM":
       return {
         ...state,
-        realism: { ...state.realism, paceVariability: action.payload },
+        realism: { ...state.realism, ...action.payload },
       };
     case "SET_ELEVATIONS":
       return { ...state, elevations: action.payload };
@@ -188,9 +237,24 @@ function appReducer(state: AppState, action: AppAction): AppState {
 function App() {
   const mapRef = useRef<MapboxMap | null>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
+  const gpxInputRef = useRef<HTMLInputElement>(null);
   const [isMapReady, setIsMapReady] = useState(false);
   const [showTokenDialog, setShowTokenDialog] = useState(false);
+  const [showOverlayDialog, setShowOverlayDialog] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
+  const [targetDistanceKm, setTargetDistanceKm] = useState<number | null>(null);
+  const [importFeedback, setImportFeedback] = useState<{
+    kind: "success" | "error";
+    message: string;
+  } | null>(null);
+  const [activityDetails, setActivityDetails] = useState<ActivityDetails>(
+    () => ({
+      name: SPORT_CONFIGS.running.defaultName,
+      date: new Date(),
+      time: "07:00",
+      description: "",
+    })
+  );
   const [accessToken, setAccessToken] = useState(() => {
     const saved = localStorage.getItem("mapboxAccessToken")?.trim();
     return saved || DEFAULT_ACCESS_TOKEN;
@@ -239,7 +303,37 @@ function App() {
     [queryElevations]
   );
 
-  function downloadGpx(runDetails: ActivityDetails) {
+  const handleSportChange = (nextSport: SportType) => {
+    dispatch({ type: "SET_SPORT", payload: nextSport });
+    setActivityDetails((prev) => {
+      const trimmed = prev.name.trim();
+      if (!trimmed || DEFAULT_ACTIVITY_NAMES.has(trimmed)) {
+        return { ...prev, name: SPORT_CONFIGS[nextSport].defaultName };
+      }
+      return prev;
+    });
+  };
+
+  function getSafeFileName() {
+    return (
+      activityDetails.name.trim() || SPORT_CONFIGS[state.sport].defaultName
+    )
+      .replace(/[^a-z0-9]/gi, "_")
+      .toLowerCase();
+  }
+
+  function triggerBlobDownload(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function downloadGpx() {
     if (activeCoords.length < 2) return;
 
     trackEvent("download_gpx", {
@@ -252,7 +346,10 @@ function App() {
       pace_variability: state.realism.paceVariability,
     });
 
-    const startDateTime = combineDateAndTime(runDetails.date, runDetails.time);
+    const startDateTime = combineDateAndTime(
+      activityDetails.date,
+      activityDetails.time
+    );
     const simulatedPoints = simulateTrackPoints(
       activeCoords,
       state.elevations,
@@ -263,25 +360,160 @@ function App() {
     );
     const xmlString = buildActivityGpx(
       simulatedPoints,
-      runDetails,
+      activityDetails,
       state.sport
     );
 
     const blob = new Blob([xmlString], { type: "application/gpx+xml" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const safeFileName = (
-      runDetails.name.trim() || SPORT_CONFIGS[state.sport].defaultName
-    )
-      .replace(/[^a-z0-9]/gi, "_")
-      .toLowerCase();
-    a.href = url;
-    a.download = `${safeFileName}.gpx`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    triggerBlobDownload(blob, `${getSafeFileName()}.gpx`);
   }
+
+  function downloadFit() {
+    if (activeCoords.length < 2) return;
+
+    const startDateTime = combineDateAndTime(
+      activityDetails.date,
+      activityDetails.time
+    );
+    const simulatedPoints = simulateTrackPoints(
+      activeCoords,
+      state.elevations,
+      startDateTime,
+      state.pace,
+      state.sport,
+      state.realism
+    );
+    const activityName =
+      activityDetails.name.trim() || SPORT_CONFIGS[state.sport].defaultName;
+    const fitBytes = encodeFitActivity({
+      name: activityName,
+      sport: state.sport,
+      startTime: startDateTime,
+      points: simulatedPoints,
+      totalDistanceMeters: distance,
+      totalAscentMeters: elevation,
+    });
+
+    trackEvent("download_fit", {
+      sport: state.sport,
+      units: state.units,
+      draw_mode: state.drawMode,
+      distance_km: Number((distance / 1000).toFixed(2)),
+      point_count: activeCoords.length,
+      is_aligned: Boolean(state.snappedTrack),
+      include_hr: state.realism.includeHeartRate,
+      include_cadence: state.realism.includeCadence,
+    });
+
+    const blob = new Blob([new Uint8Array(fitBytes)], {
+      type: "application/octet-stream",
+    });
+    triggerBlobDownload(blob, `${getSafeFileName()}.fit`);
+  }
+
+  const handleOpenOverlay = () => {
+    trackEvent("open_overlay_modal", {
+      sport: state.sport,
+      has_route: activeCoords.length >= 2,
+    });
+    setShowOverlayDialog(true);
+  };
+
+  const handleGpxFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    try {
+      const xml = await file.text();
+      const parsed = parseGpxFile(xml);
+      const sportConfig = SPORT_CONFIGS[parsed.sport];
+      const waypoints = downsampleWaypoints(parsed.coordinates, 30);
+
+      const hasElevations = parsed.elevations.some((ele) => ele !== 0);
+      const elevations = hasElevations
+        ? parsed.elevations
+        : queryElevations(parsed.coordinates);
+
+      const rawPace =
+        parsed.inferredPaceMinPerKm ?? sportConfig.defaultPaceMinPerKm;
+      const clampedPace = Math.min(
+        sportConfig.maxPaceMinPerKm,
+        Math.max(sportConfig.minPaceMinPerKm, rawPace)
+      );
+
+      dispatch({
+        type: "IMPORT_ROUTE",
+        payload: {
+          sport: parsed.sport,
+          pace: clampedPace,
+          waypoints,
+          snappedTrack: parsed.coordinates,
+          elevations,
+        },
+      });
+
+      const resolvedName = parsed.name?.trim() || sportConfig.defaultName;
+      setActivityDetails((prev) => {
+        let nextDate = prev.date;
+        let nextTime = prev.time;
+        if (parsed.startDate) {
+          nextDate = parsed.startDate;
+          nextTime = `${String(parsed.startDate.getHours()).padStart(2, "0")}:${String(
+            parsed.startDate.getMinutes()
+          ).padStart(2, "0")}`;
+        }
+        return {
+          name: resolvedName,
+          description: parsed.description ?? "",
+          date: nextDate,
+          time: nextTime,
+        };
+      });
+
+      const map = mapRef.current;
+      if (map && parsed.coordinates.length >= 2) {
+        let minLng = Infinity;
+        let maxLng = -Infinity;
+        let minLat = Infinity;
+        let maxLat = -Infinity;
+        for (const [lng, lat] of parsed.coordinates) {
+          if (lng < minLng) minLng = lng;
+          if (lng > maxLng) maxLng = lng;
+          if (lat < minLat) minLat = lat;
+          if (lat > maxLat) maxLat = lat;
+        }
+        map.fitBounds(
+          [
+            [minLng, minLat],
+            [maxLng, maxLat],
+          ],
+          { padding: 60, maxZoom: 15, duration: 800 }
+        );
+      }
+
+      const importedDistance = calculateTotalDistance(parsed.coordinates);
+      setImportFeedback({
+        kind: "success",
+        message: `Imported '${resolvedName}' (${formatDistance(importedDistance, state.units)})`,
+      });
+
+      trackEvent("import_gpx", {
+        sport: parsed.sport,
+        point_count: parsed.coordinates.length,
+      });
+    } catch (err) {
+      setImportFeedback({
+        kind: "error",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Could not import GPX file. Please select a valid .gpx file.",
+      });
+    }
+  };
 
   const handleRetrieve = (coords: [number, number]) => {
     mapRef.current?.flyTo({
@@ -477,11 +709,15 @@ function App() {
           const res = await fetch(url);
           if (!res.ok) {
             if (res.status === 401) {
+              trackEvent("align_path_error", { error_reason: "unauthorized" });
               setMapError("Invalid access token for routing API.");
               setShowTokenDialog(true);
               return;
             }
-            throw new Error(`Routing API error: ${res.status}`);
+            throw new AlignRouteError(
+              "http_error",
+              `Routing API error: ${res.status}`
+            );
           }
 
           const data = (await res.json()) as {
@@ -489,7 +725,10 @@ function App() {
           };
           const chunkCoords = data.routes?.[0]?.geometry?.coordinates;
           if (!chunkCoords || chunkCoords.length === 0) {
-            throw new Error("Invalid route response from Mapbox API");
+            throw new AlignRouteError(
+              "empty_route",
+              "Invalid route response from Mapbox API"
+            );
           }
 
           // Avoid duplicating the shared seam point between overlapping chunks
@@ -512,6 +751,9 @@ function App() {
         });
       } catch (err) {
         console.error("Failed to align path:", err);
+        const errorReason: AlignErrorReason =
+          err instanceof AlignRouteError ? err.reason : "network_error";
+        trackEvent("align_path_error", { error_reason: errorReason });
         setMapError("Failed to connect to routing service. Please try again.");
       } finally {
         dispatch({ type: "SET_LOADING_ROUTE", payload: false });
@@ -526,29 +768,50 @@ function App() {
       const map = mapRef.current;
       if (!map) return;
       const currentZoom = map.getZoom();
+      const targetKm = targetDistanceKm ?? undefined;
 
       if (state.drawMode === "manual") {
         const nextWaypoints = [...state.waypoints, lngLat];
         dispatch({ type: "ADD_WAYPOINT", payload: lngLat });
         updateElevationGain(nextWaypoints);
       } else if (state.drawMode === "circle") {
-        const circleCoords = generateCircleCoordinates(lngLat, currentZoom, 1);
+        const circleCoords = generateCircleCoordinates(
+          lngLat,
+          currentZoom,
+          1,
+          targetKm
+        );
         dispatch({ type: "SET_WAYPOINTS", payload: circleCoords });
         updateElevationGain(circleCoords);
         await alignPathToRoad(circleCoords);
       } else if (state.drawMode === "heart") {
-        const heartCoords = generateHeartCoordinates(lngLat, currentZoom, 0.01);
+        const heartCoords = generateHeartCoordinates(
+          lngLat,
+          currentZoom,
+          0.01,
+          targetKm
+        );
         dispatch({ type: "SET_WAYPOINTS", payload: heartCoords });
         updateElevationGain(heartCoords);
         await alignPathToRoad(heartCoords);
       } else if (state.drawMode === "star") {
-        const starCoords = generateStarCoordinates(lngLat, currentZoom);
+        const starCoords = generateStarCoordinates(
+          lngLat,
+          currentZoom,
+          targetKm
+        );
         dispatch({ type: "SET_WAYPOINTS", payload: starCoords });
         updateElevationGain(starCoords);
         await alignPathToRoad(starCoords);
       }
     },
-    [state.waypoints, state.drawMode, alignPathToRoad, updateElevationGain]
+    [
+      state.waypoints,
+      state.drawMode,
+      targetDistanceKm,
+      alignPathToRoad,
+      updateElevationGain,
+    ]
   );
 
   useEffect(() => {
@@ -584,6 +847,7 @@ function App() {
     if (nextUnits === state.units) return;
     trackEvent("change_units", { units: nextUnits });
     dispatch({ type: "SET_UNITS", payload: nextUnits });
+    setTargetDistanceKm(null);
   };
 
   const handleUndo = () => {
@@ -737,8 +1001,29 @@ function App() {
               </div>
             </MapErrorBoundary>
 
+            {importFeedback && (
+              <div
+                role="status"
+                className={`absolute top-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-md max-w-[calc(100%-2rem)] ${
+                  importFeedback.kind === "success"
+                    ? "bg-white border-gray-200 text-gray-800"
+                    : "bg-red-50 border-red-200 text-red-700"
+                }`}
+              >
+                <span className="truncate">{importFeedback.message}</span>
+                <button
+                  type="button"
+                  onClick={() => setImportFeedback(null)}
+                  aria-label="Dismiss message"
+                  className="text-gray-400 hover:text-gray-700 hover:cursor-pointer shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
             {state.waypoints.length >= 1 && (
-              <div className="absolute bottom-4 left-4 right-14 z-10 flex flex-wrap items-center gap-2">
+              <div className="absolute bottom-4 left-4 right-36 z-10 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleUndo}
@@ -782,6 +1067,25 @@ function App() {
                 )}
               </div>
             )}
+
+            <div className="absolute bottom-8 right-3 z-10">
+              <input
+                ref={gpxInputRef}
+                type="file"
+                accept=".gpx,application/gpx+xml,text/xml"
+                className="hidden"
+                onChange={handleGpxFileChange}
+              />
+              <button
+                type="button"
+                onClick={() => gpxInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white text-gray-800 border border-gray-300 px-3.5 py-2 shadow-md text-sm font-medium hover:bg-gray-50 hover:cursor-pointer"
+                title="Import an existing GPX file to edit"
+              >
+                <Upload className="w-4 h-4 text-red-500" />
+                Import GPX
+              </button>
+            </div>
           </div>
 
           <Suspense
@@ -804,10 +1108,15 @@ function App() {
         </div>
         <div className="col-span-12 md:col-span-4 bg-white p-6 space-y-4 md:sticky md:top-0 md:self-start md:max-h-screen md:overflow-y-auto">
           <DrawTool
+            sport={state.sport}
+            onSportChange={handleSportChange}
+            units={state.units}
             selectedMode={state.drawMode}
             onModeChange={(mode) =>
               dispatch({ type: "SET_DRAW_MODE", payload: mode })
             }
+            targetDistanceKm={targetDistanceKm}
+            onTargetDistanceChange={setTargetDistanceKm}
             showMarkers={state.showMarkers}
             onShowMarkersChange={(show) =>
               dispatch({ type: "SET_SHOW_MARKERS", payload: show })
@@ -819,17 +1128,39 @@ function App() {
             pointCount={activeCoords.length}
             pace={state.pace}
             setPace={(pace) => dispatch({ type: "SET_PACE", payload: pace })}
-            paceVariability={state.realism.paceVariability}
-            setPaceVariability={(variability) =>
-              dispatch({ type: "SET_PACE_VARIABILITY", payload: variability })
+            realism={state.realism}
+            onRealismChange={(patch) =>
+              dispatch({ type: "SET_REALISM", payload: patch })
             }
+            details={activityDetails}
+            onDetailsChange={setActivityDetails}
             distance={distance}
             duration={duration}
             elevation={elevation}
-            onDownload={downloadGpx}
+            onDownloadGpx={downloadGpx}
+            onDownloadFit={downloadFit}
+            onOpenOverlay={handleOpenOverlay}
           />
         </div>
       </div>
+
+      {showOverlayDialog && (
+        <Suspense fallback={null}>
+          <OverlayDialog
+            open={showOverlayDialog}
+            onOpenChange={setShowOverlayDialog}
+            coords={activeCoords}
+            title={activityDetails.name}
+            sport={state.sport}
+            units={state.units}
+            distanceMeters={distance}
+            durationSeconds={duration}
+            paceMinPerKm={state.pace}
+            elevationMeters={elevation}
+            date={activityDetails.date}
+          />
+        </Suspense>
+      )}
 
       <FAQ />
     </>

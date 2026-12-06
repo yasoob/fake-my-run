@@ -19,7 +19,11 @@ import { LocationSearch } from "./components/LocationSearch";
 import RunDetailsPanel from "./components/RunDetailsPanel";
 import DrawTool from "./components/DrawTool";
 import "./App.css";
-import { SeoContextBanner, SeoSection } from "./components/SeoSection";
+import {
+  LanguageSwitcher,
+  SeoContextBanner,
+  SeoSection,
+} from "./components/SeoSection";
 import keyIcon from "./assets/key.svg";
 import githubIcon from "./assets/github.svg";
 import TokenDialog from "./components/TokenDialog";
@@ -55,11 +59,10 @@ import {
 } from "./lib/gpx";
 import { encodeFitActivity } from "./lib/fit";
 import { trackEvent } from "./lib/gtag";
-import { resolveSeoPage, type InitialAppConfig } from "./seo/pages";
+import { resolveSeoPage } from "./seo/pages";
 
 const ProfileCharts = lazy(() => import("./components/ProfileCharts"));
 const OverlayDialog = lazy(() => import("./components/OverlayDialog"));
-const PaceCalculator = lazy(() => import("./components/PaceCalculator"));
 
 const INITIAL_CENTER: [number, number] = [-74.0242, 40.6941];
 const INITIAL_ZOOM = 13;
@@ -129,15 +132,14 @@ type AppAction =
   | { type: "SET_SHOW_MARKERS"; payload: boolean }
   | { type: "CLEAR_ALL" };
 
-function createInitialState(initialApp: InitialAppConfig = {}): AppState {
-  const sport: SportType = initialApp.sport ?? "running";
-  const sportConfig = SPORT_CONFIGS[sport];
+function createInitialState(): AppState {
+  const sportConfig = SPORT_CONFIGS.running;
   return {
     waypoints: [],
     snappedTrack: null,
     elevations: [],
     isLoadingRoute: false,
-    sport,
+    sport: "running",
     units: detectDefaultUnits(),
     pace: sportConfig.defaultPaceMinPerKm,
     realism: {
@@ -145,7 +147,7 @@ function createInitialState(initialApp: InitialAppConfig = {}): AppState {
       avgHeartRate: sportConfig.defaultHeartRate,
       avgCadence: sportConfig.defaultCadence,
     },
-    drawMode: initialApp.drawMode ?? "manual",
+    drawMode: "manual",
     showMarkers: true,
   };
 }
@@ -258,7 +260,7 @@ function App() {
   } | null>(null);
   const [activityDetails, setActivityDetails] = useState<ActivityDetails>(
     () => ({
-      name: SPORT_CONFIGS[seoPage.initialApp.sport ?? "running"].defaultName,
+      name: SPORT_CONFIGS.running.defaultName,
       date: new Date(),
       time: "07:00",
       description: "",
@@ -271,7 +273,7 @@ function App() {
 
   const [state, dispatch] = useReducer(
     appReducer,
-    seoPage.initialApp,
+    undefined,
     createInitialState
   );
 
@@ -899,34 +901,6 @@ function App() {
     dispatch({ type: "CLEAR_ALL" });
   };
 
-  const handleApplyPaceCalculator = useCallback(
-    (paceMinPerKm: number, distanceKm: number) => {
-      const sportConfig = SPORT_CONFIGS[state.sport];
-      const clampedPace = Math.min(
-        sportConfig.maxPaceMinPerKm,
-        Math.max(sportConfig.minPaceMinPerKm, paceMinPerKm)
-      );
-      dispatch({ type: "SET_PACE", payload: clampedPace });
-      setTargetDistanceKm(distanceKm);
-      trackEvent("apply_pace_calculator", {
-        pace_min_per_km: Number(paceMinPerKm.toFixed(2)),
-        distance_km: Number(distanceKm.toFixed(2)),
-        units: state.units,
-      });
-      document
-        .getElementById("map-container")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    },
-    [state.sport, state.units]
-  );
-
-  const bannerPrimaryAction =
-    seoPage.id === "strava-overlay-generator"
-      ? handleOpenOverlay
-      : seoPage.id === "gpx-editor"
-        ? () => gpxInputRef.current?.click()
-        : undefined;
-
   return (
     <>
       <div className="w-full flex items-center justify-between px-4 py-3 bg-red-500 text-white shadow-md gap-3">
@@ -949,6 +923,8 @@ function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          <LanguageSwitcher currentPage={seoPage} />
+
           <div
             role="group"
             aria-label="Distance units"
@@ -1015,32 +991,7 @@ function App() {
         onReset={handleResetToken}
       />
 
-      {seoPage.slug !== "" && (
-        <SeoContextBanner
-          page={seoPage}
-          onPrimaryAction={bannerPrimaryAction}
-        />
-      )}
-
-      {seoPage.initialApp.showPaceCalculator && (
-        <section className="w-full bg-gray-50 border-b border-gray-200 py-6 px-4">
-          <div className="max-w-3xl mx-auto">
-            <Suspense
-              fallback={
-                <div className="bg-white rounded-lg border border-gray-200 p-6 text-center text-sm text-gray-500">
-                  Loading pace calculator…
-                </div>
-              }
-            >
-              <PaceCalculator
-                units={state.units}
-                initialPaceMinPerKm={state.pace}
-                onApplyToGenerator={handleApplyPaceCalculator}
-              />
-            </Suspense>
-          </div>
-        </section>
-      )}
+      {seoPage.slug !== "" && <SeoContextBanner page={seoPage} />}
 
       <div className="grid grid-cols-12 min-h-screen">
         <div className="col-span-12 md:col-span-8 md:col-start-1 md:row-start-1 relative">
@@ -1171,11 +1122,7 @@ function App() {
               <button
                 type="button"
                 onClick={() => gpxInputRef.current?.click()}
-                className={`inline-flex items-center gap-1.5 rounded-full bg-white text-gray-800 border px-3.5 py-2 shadow-md text-sm font-medium hover:bg-gray-50 hover:cursor-pointer ${
-                  seoPage.initialApp.highlightGpxImport
-                    ? "border-red-400 ring-2 ring-red-500/35"
-                    : "border-gray-300"
-                }`}
+                className="inline-flex items-center gap-1.5 rounded-full bg-white text-gray-800 border border-gray-300 px-3.5 py-2 shadow-md text-sm font-medium hover:bg-gray-50 hover:cursor-pointer"
                 title="Import an existing GPX file to edit"
               >
                 <Upload className="w-4 h-4 text-red-500" />

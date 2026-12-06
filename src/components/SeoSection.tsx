@@ -1,50 +1,79 @@
-import { ArrowLeft } from "lucide-react";
+import { Check, ChevronDown, Globe } from "lucide-react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { FAQ } from "./FAQ";
 import {
-  HOME_PAGE,
-  LOCALE_PAGES,
-  TOOL_PAGES,
+  SEO_PAGES,
   getPagePath,
   type SeoPageConfig,
 } from "../seo/pages";
+import { trackEvent } from "../lib/gtag";
+
+export interface LanguageSwitcherProps {
+  currentPage: SeoPageConfig;
+}
+
+export function LanguageSwitcher({ currentPage }: LanguageSwitcherProps) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Language: ${currentPage.langLabel}`}
+          className="inline-flex items-center gap-1 rounded-full bg-red-600/80 hover:bg-red-600 px-2.5 py-1 border border-white/20 text-xs font-semibold text-white transition-colors hover:cursor-pointer"
+        >
+          <Globe className="w-3.5 h-3.5" />
+          <span className="uppercase">{currentPage.lang}</span>
+          <ChevronDown className="w-3 h-3 opacity-80" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-44 p-1 bg-white">
+        <nav aria-label="Language selector" className="flex flex-col">
+          {SEO_PAGES.map((target) => {
+            const isCurrent = target.id === currentPage.id;
+            return (
+              <a
+                key={target.id}
+                href={getPagePath(target)}
+                hrefLang={target.lang}
+                aria-current={isCurrent ? "page" : undefined}
+                onClick={() => {
+                  if (!isCurrent) {
+                    trackEvent("select_language", { lang: target.lang });
+                  }
+                }}
+                className={`flex items-center justify-between rounded px-2.5 py-1.5 text-sm transition-colors ${
+                  isCurrent
+                    ? "bg-red-50 text-red-600 font-semibold"
+                    : "text-gray-700 hover:bg-gray-100"
+                }`}
+              >
+                <span>{target.langLabel}</span>
+                {isCurrent && <Check className="w-3.5 h-3.5 text-red-500" />}
+              </a>
+            );
+          })}
+        </nav>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 export interface SeoContextBannerProps {
   page: SeoPageConfig;
-  onPrimaryAction?: () => void;
 }
 
-export function SeoContextBanner({
-  page,
-  onPrimaryAction,
-}: SeoContextBannerProps) {
+export function SeoContextBanner({ page }: SeoContextBannerProps) {
   return (
     <section className="w-full bg-gray-50 border-b border-gray-200">
-      <div className="max-w-7xl mx-auto px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="min-w-0">
-          {page.slug !== "" && (
-            <a
-              href="/"
-              className="inline-flex items-center gap-1 text-xs font-medium text-red-600 hover:text-red-700 mb-1"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              All Tools
-            </a>
-          )}
-          <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
-            {page.h1}
-          </h1>
-          <p className="text-sm text-gray-600 mt-0.5">{page.subtitle}</p>
-        </div>
-
-        {page.ctaLabel && onPrimaryAction && (
-          <button
-            type="button"
-            onClick={onPrimaryAction}
-            className="bg-red-500 hover:bg-red-600 text-white text-sm font-semibold px-4 py-2 rounded shrink-0 transition-colors hover:cursor-pointer self-start sm:self-center"
-          >
-            {page.ctaLabel}
-          </button>
-        )}
+      <div className="max-w-7xl mx-auto px-4 py-3">
+        <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
+          {page.h1}
+        </h1>
+        <p className="text-sm text-gray-600 mt-0.5">{page.subtitle}</p>
       </div>
     </section>
   );
@@ -59,13 +88,6 @@ function stripLeadingStepNumber(title: string): string {
 }
 
 export function SeoSection({ page }: SeoSectionProps) {
-  const toolLinks = [HOME_PAGE, ...TOOL_PAGES];
-  const localeLinks = [HOME_PAGE, ...LOCALE_PAGES];
-  const gridColsClass =
-    page.guideSteps.length >= 4
-      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
-      : "grid-cols-1 md:grid-cols-3";
-
   return (
     <>
       <section className="w-full bg-gray-50 border-t border-gray-200 py-14 px-4">
@@ -77,7 +99,7 @@ export function SeoSection({ page }: SeoSectionProps) {
             <p className="text-gray-600 mt-2">{page.guideIntro}</p>
           </div>
 
-          <ol className={`grid ${gridColsClass} gap-5`}>
+          <ol className="grid grid-cols-1 md:grid-cols-3 gap-5">
             {page.guideSteps.map((step, index) => (
               <li
                 key={step.title}
@@ -105,73 +127,20 @@ export function SeoSection({ page }: SeoSectionProps) {
 
       <FAQ items={page.faqs} />
 
-      <footer className="w-full bg-gray-50 border-t border-gray-200 py-10 px-4">
-        <div className="max-w-6xl mx-auto space-y-6">
-          <nav aria-label="Tools and Guides" className="space-y-2.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Tools &amp; Guides
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {toolLinks.map((target) => {
-                const isCurrent = target.id === page.id;
-                return (
-                  <a
-                    key={target.id}
-                    href={getPagePath(target)}
-                    aria-current={isCurrent ? "page" : undefined}
-                    className={`text-sm px-3 py-1.5 rounded-md border transition-colors ${
-                      isCurrent
-                        ? "bg-red-500 text-white border-red-500 font-semibold"
-                        : "bg-white text-gray-700 border-gray-200 hover:border-red-300 hover:text-red-600"
-                    }`}
-                  >
-                    {target.navLabel}
-                  </a>
-                );
-              })}
-            </div>
-          </nav>
-
-          <nav aria-label="Languages" className="space-y-2.5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-              Languages
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {localeLinks.map((target) => {
-                const isCurrent = target.id === page.id;
-                return (
-                  <a
-                    key={target.id}
-                    href={getPagePath(target)}
-                    hrefLang={target.lang}
-                    aria-current={isCurrent ? "page" : undefined}
-                    className={`text-sm px-3 py-1.5 rounded-md border transition-colors ${
-                      isCurrent
-                        ? "bg-red-500 text-white border-red-500 font-semibold"
-                        : "bg-white text-gray-700 border-gray-200 hover:border-red-300 hover:text-red-600"
-                    }`}
-                  >
-                    {target.langLabel}
-                  </a>
-                );
-              })}
-            </div>
-          </nav>
-
-          <div className="pt-4 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-500">
-            <p>
-              Fake My Run — 100% free browser-based GPX, FIT &amp; Strava stats
-              overlay generator.
-            </p>
-            <a
-              href="https://github.com/yasoob/fake-my-run"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-gray-600 hover:text-red-600 font-medium"
-            >
-              Open Source on GitHub
-            </a>
-          </div>
+      <footer className="w-full bg-gray-50 border-t border-gray-200 py-6 px-4">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-500">
+          <p>
+            Fake My Run — 100% free browser-based GPX, FIT &amp; Strava stats
+            overlay generator.
+          </p>
+          <a
+            href="https://github.com/yasoob/fake-my-run"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-gray-600 hover:text-red-600 font-medium"
+          >
+            Open Source on GitHub
+          </a>
         </div>
       </footer>
     </>

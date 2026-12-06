@@ -21,7 +21,7 @@ export type AnalyticsEventName =
   | "import_gpx"
   | "select_preset"
   | "toggle_realism"
-  | "apply_pace_calculator";
+  | "select_language";
 
 declare global {
   interface Window {

@@ -1,15 +1,7 @@
-import type { DrawMode, SportType } from "../lib/activity";
-
 export const SITE_ORIGIN = "https://fakemyrun.yasoob.me";
 
 export type SeoPageId =
   | "home"
-  | "strava-overlay-generator"
-  | "fake-strava-bike"
-  | "strava-pace-calculator"
-  | "gps-art-generator"
-  | "how-to-upload-gpx-to-strava"
-  | "gpx-editor"
   | "locale-id"
   | "locale-vi"
   | "locale-pt"
@@ -27,29 +19,18 @@ export interface SeoGuideStep {
   body: string;
 }
 
-export interface InitialAppConfig {
-  sport?: SportType;
-  drawMode?: DrawMode;
-  openOverlay?: boolean;
-  showPaceCalculator?: boolean;
-  highlightGpxImport?: boolean;
-}
-
 export interface SeoPageConfig {
   id: SeoPageId;
   slug: string;
   lang: string;
   langLabel: string;
-  navLabel: string;
-  hreflangGroup?: "home-i18n";
+  hreflangGroup: "home-i18n";
   title: string;
   description: string;
   keywords: string;
   h1: string;
   subtitle: string;
-  ctaLabel?: string;
   priority: string;
-  initialApp: InitialAppConfig;
   guideHeading: string;
   guideIntro: string;
   guideSteps: SeoGuideStep[];
@@ -62,7 +43,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     slug: "",
     lang: "en",
     langLabel: "English",
-    navLabel: "Fake My Run",
     hreflangGroup: "home-i18n",
     title: "Fake My Run (Free) - Fake Strava GPX Route & Stats Generator",
     description:
@@ -73,7 +53,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     subtitle:
       "Draw custom running, cycling, walking, or hiking routes on a real map, snap them to roads, tune pace and sensor realism, and export GPX, Garmin FIT, or transparent PNG overlays.",
     priority: "1.0",
-    initialApp: {},
     guideHeading: "How to Generate a Realistic Activity in 3 Steps",
     guideIntro:
       "Everything runs locally in your browser with no sign-up, no watermarks, and no usage limits.",
@@ -186,405 +165,10 @@ export const SEO_PAGES: SeoPageConfig[] = [
     ],
   },
   {
-    id: "strava-overlay-generator",
-    slug: "strava-overlay-generator",
-    lang: "en",
-    langLabel: "English",
-    navLabel: "Strava Overlay PNG",
-    title:
-      "Free Strava Stats Overlay PNG Generator — Transparent Stickers & Stories",
-    description:
-      "Create high-resolution transparent Strava-style stats overlay PNGs for Instagram Stories, TikTok, and CapCut. Choose Sticker, 9:16 Story, or 1:1 Square layouts with custom stats and optional route trace.",
-    keywords:
-      "fake strava overlay, strava stats generator, strava screenshot generator, fake strava png, transparent strava sticker, strava instagram story overlay",
-    h1: "Strava Stats Overlay PNG Studio",
-    subtitle:
-      "Generate crisp transparent PNG stickers, 9:16 Instagram Story cards, or 1:1 square graphics with distance, pace or speed, duration, elevation, and optional GPS route trace.",
-    ctaLabel: "Open Stats Overlay PNG Studio",
-    priority: "0.9",
-    initialApp: { openOverlay: false },
-    guideHeading: "How to Make a Transparent Strava Stats Overlay PNG",
-    guideIntro:
-      "Export clean, watermark-free PNG overlays straight from your browser — with or without a drawn GPS route.",
-    guideSteps: [
-      {
-        title: "1. Pick Your Layout: Sticker, Story 9:16, or Square 1:1",
-        body: "Open the Stats Overlay PNG studio and choose Sticker for a compact transparent badge, Story 9:16 for vertical Instagram or TikTok posts, or Square 1:1 for feed graphics.",
-      },
-      {
-        title: "2. Customize Theme, Accent & Visible Stats",
-        body: "Switch between Transparent, Dark, and Light themes, pick a Strava-inspired accent color, and toggle title, date, elevation gain, and route trace visibility.",
-      },
-      {
-        title: "3. Use a Drawn Route or Stats-Only Mode",
-        body: "Draw or import a route on the map to render your exact GPS trace inside the PNG, or enter a custom distance directly in the studio for a fast stats-only sticker.",
-      },
-      {
-        title: "4. Download PNG for CapCut & Instagram Stories",
-        body: "Click Download PNG to save a high-resolution image with alpha transparency, then drop it onto photos in Instagram Stories or layer it over video clips in CapCut.",
-      },
-    ],
-    faqs: [
-      {
-        question: "Do I need to draw a route to create a Strava stats PNG?",
-        answer:
-          "No. If you haven't drawn a route yet, the Stats Overlay PNG studio lets you enter a custom distance in km or miles and calculates the duration from your selected pace or speed automatically.",
-      },
-      {
-        question: "Does the exported PNG have a transparent background?",
-        answer:
-          "Yes. Selecting the Transparent theme renders the text, metrics, and optional route line over a true alpha-transparent canvas so you can paste it onto any photo or video.",
-      },
-      {
-        question: "What aspect ratios and layouts are included?",
-        answer:
-          "You can export three layouts: a tight transparent Sticker, a vertical 9:16 Story canvas for Instagram Stories, Reels, and TikTok, and a 1:1 Square graphic for social feeds.",
-      },
-      {
-        question: "Can I use the PNG overlay in CapCut or Instagram Stories?",
-        answer:
-          "Yes. Because it exports as a standard high-resolution PNG file, you can import it directly as a photo sticker in Instagram Stories or add it as an overlay track in CapCut, Premiere, or Final Cut.",
-      },
-      {
-        question: "Are there any watermarks or download limits?",
-        answer:
-          "No. The Stats Overlay PNG generator is 100% free with no account required, no watermark, and unlimited exports in both metric (km, min/km, km/h) and imperial (mi, min/mi, mph) units.",
-      },
-    ],
-  },
-  {
-    id: "fake-strava-bike",
-    slug: "fake-strava-bike",
-    lang: "en",
-    langLabel: "English",
-    navLabel: "Fake Strava Bike",
-    title: "Fake Strava Bike Ride Generator — Free Cycling GPX & FIT Creator",
-    description:
-      "Create realistic fake Strava cycling rides for free. Snap bike routes to real roads, set average speed in km/h or mph, configure RPM cadence and heart rate, and export GPX or FIT files.",
-    keywords:
-      "fake strava bike, fake my ride, fake strava cycling, cycling gpx generator, fake bike ride gpx, strava cycling fit generator",
-    h1: "Fake Strava Bike & Cycling Route Generator",
-    subtitle:
-      "Build realistic cycling GPX and Garmin FIT activities with bike road-snapping, km/h or mph speed controls, elevation-adjusted speed, and RPM cadence simulation.",
-    priority: "0.9",
-    initialApp: { sport: "cycling" },
-    guideHeading: "How to Generate a Realistic Cycling Activity",
-    guideIntro:
-      "Ride mode is pre-selected below with cycling road routing, speed metrics, and bike cadence defaults.",
-    guideSteps: [
-      {
-        title: "1. Map & Snap Your Bike Route to Roads",
-        body: "Click waypoints along roads or bikeways—or generate a loop and click Align Path to Road. Cycling mode routes using the dedicated cycling profile instead of pedestrian footpaths.",
-      },
-      {
-        title: "2. Dial In Speed in km/h or mph",
-        body: "Use the Speed slider (10–55 km/h or equivalent mph) and toggle elevation-adjusted pace so climbs naturally slow down and descents speed up along real terrain grades.",
-      },
-      {
-        title: "3. Configure Cycling RPM Cadence & Heart Rate",
-        body: "Open Realism & Sensors to tune average heart rate (100–190 bpm) and pedaling cadence in RPM (50–120 rpm), plus GPS drift and speed variability.",
-      },
-      {
-        title: "4. Download FIT 2.0 or GPX for Strava & Garmin",
-        body: "Export a Garmin FIT 2.0 (.fit) file for rich cycling sensor telemetry or a GPX 1.1 (.gpx) file tagged as cycling, then upload directly to Strava or Garmin Connect.",
-      },
-    ],
-    faqs: [
-      {
-        question: "How is cycling mode different from running mode?",
-        answer:
-          "Cycling mode switches road snapping to the cycling routing profile, sets the GPX/FIT activity type to cycling, displays speed in km/h or mph instead of min/km pace, and uses bike-appropriate RPM cadence and heart rate defaults.",
-      },
-      {
-        question: "Can I include cycling cadence (RPM) and heart rate?",
-        answer:
-          "Yes. Open the Realism & Sensors accordion to enable heart rate (bpm) and cycling cadence (rpm). Both streams are written into exported GPX trackpoint extensions and Garmin FIT 2.0 records.",
-      },
-      {
-        question: "Should I export GPX or FIT for a Strava bike ride?",
-        answer:
-          "Both work smoothly on Strava and Garmin Connect. FIT 2.0 (.fit) is the native binary format used by bike computers like Garmin Edge and Wahoo, while GPX (.gpx) is universal across all mapping and fitness platforms.",
-      },
-      {
-        question: "Does speed slow down on climbs automatically?",
-        answer:
-          "Yes. When Elevation-Adjusted Pace is enabled in Realism & Sensors, the simulator reads terrain elevation changes along your route so uphill segments take longer and downhills move faster.",
-      },
-      {
-        question: "Can I switch between km/h and mph?",
-        answer:
-          "Yes. Use the Metric / Imperial unit toggle in the top bar to switch distance, elevation, and cycling speed between kilometers (km, m, km/h) and miles (mi, ft, mph) at any time.",
-      },
-    ],
-  },
-  {
-    id: "strava-pace-calculator",
-    slug: "strava-pace-calculator",
-    lang: "en",
-    langLabel: "English",
-    navLabel: "Pace Calculator",
-    title:
-      "Strava Pace Calculator & Splits Planner — 5K, 10K, Half & Marathon",
-    description:
-      "Calculate exact running pace (/km and /mi), speed (km/h and mph), and checkpoint splits for 5K, 10K, Half Marathon, Marathon, or custom distances, then send your pace directly to the GPX route generator.",
-    keywords:
-      "strava pace calculator, running pace splits calculator, 5k 10k marathon pace, min per km to min per mile, race split calculator",
-    h1: "Strava Pace & Splits Calculator",
-    subtitle:
-      "Convert target finish times and paces between min/km, min/mi, km/h, and mph with instant checkpoint splits — then apply your pace straight into the GPX generator.",
-    priority: "0.9",
-    initialApp: { showPaceCalculator: true },
-    guideHeading: "How to Calculate Paces, Splits & Generate a Matching Route",
-    guideIntro:
-      "Plan a race target or dial in an exact pace before building your GPX or FIT activity.",
-    guideSteps: [
-      {
-        title: "1. Choose a Race Preset or Custom Distance",
-        body: "Tap 5K, 10K, Half (21.1 km), or Marathon (42.2 km), or enter any custom distance in kilometers or miles.",
-      },
-      {
-        title: "2. Switch Between Target Time & Target Pace",
-        body: "Use By Target Time to enter a finish goal (hours, minutes, seconds) and see required pace, or switch to By Target Pace to enter min/sec per km or mile and see total finish time.",
-      },
-      {
-        title: "3. Inspect Live Pace, Speed & Checkpoint Splits",
-        body: "View metric and imperial pace (/km and /mi), speed (km/h and mph), and cumulative split times at 1 km, 5K, 10K, 15K, Half Marathon, 30K, and Finish.",
-      },
-      {
-        title: "4. Apply Directly to the Route Generator",
-        body: "Click Use Pace in Route Generator to load your calculated pace into the main activity panel so your GPX, FIT, or stats overlay PNG matches your exact target.",
-      },
-    ],
-    faqs: [
-      {
-        question: "How does the Strava pace calculator compute min/km and min/mi?",
-        answer:
-          "Divide total elapsed time in minutes by distance in kilometers for min/km, then multiply by 1.609344 to convert to min/mi. Speed in km/h equals 60 divided by min/km.",
-      },
-      {
-        question: "What pace do I need for a 25-minute 5K?",
-        answer:
-          "Running 5 km in 25:00 requires an average pace of 5:00 /km (8:03 /mi), which equals 12.0 km/h (7.5 mph). Each kilometer split is 5:00.",
-      },
-      {
-        question: "Can I calculate splits for custom distances?",
-        answer:
-          "Yes. Type any positive distance in km or miles into the distance input. The splits table automatically lists standard checkpoints below your distance plus an exact Finish row.",
-      },
-      {
-        question: "What happens when I click Use Pace in Route Generator?",
-        answer:
-          "Your calculated pace is applied directly to the route generator's pace control (clamped to the valid running pace range of 2:30/km to 12:00/km) so any route you draw or export uses that pace.",
-      },
-      {
-        question: "Does switching units keep my distance and pace in sync?",
-        answer:
-          "Yes. Toggling between Metric and Imperial automatically converts the distance and pace inputs while displaying both /km and /mi paces side by side in the results summary.",
-      },
-    ],
-  },
-  {
-    id: "gps-art-generator",
-    slug: "gps-art-generator",
-    lang: "en",
-    langLabel: "English",
-    navLabel: "GPS Art Generator",
-    title: "GPS Art & Strava Drawing Generator — Heart, Circle & Star Routes",
-    description:
-      "Create GPS art and Strava route drawings in seconds. Use built-in Heart, Circle, and Star shape templates with target distance presets or freehand drawing, then export GPX, FIT, or PNG.",
-    keywords:
-      "gps drawing, strava art generator, heart strava route, circle gps art, star gps route, strava shape route generator",
-    h1: "GPS Art & Strava Shape Route Generator",
-    subtitle:
-      "Draw Heart, Circle, Star, or custom freehand GPS art anywhere on Earth with target distance presets, optional road alignment, and instant GPX, FIT, or PNG export.",
-    priority: "0.8",
-    initialApp: { drawMode: "heart" },
-    guideHeading: "How to Create Strava GPS Art on Any Map",
-    guideIntro:
-      "Heart shape mode is ready below — pick a city, set a target distance, and generate a clean GPS drawing.",
-    guideSteps: [
-      {
-        title: "1. Pick Heart, Circle, Star, or Manual Mode",
-        body: "Choose Heart, Circle, or Star in the Draw Tool panel to place a geometric GPS shape centered on your current map view, or switch to Manual to sketch custom letters and drawings.",
-      },
-      {
-        title: "2. Set a Target Distance Preset",
-        body: "Select Auto to scale the shape to your viewport, or pick 3K, 5K, 10K, or Half (or imperial mile presets) to size the GPS art to a realistic workout length.",
-      },
-      {
-        title: "3. Keep Clean Geometry or Align to Roads",
-        body: "Leave the route as crisp geometric GPS art or click Align Path to Road to snap the shape onto surrounding streets, parks, and footpaths.",
-      },
-      {
-        title: "4. Export as GPX, FIT, or Route Overlay PNG",
-        body: "Download a GPX or FIT file to upload to Strava, or open the Stats Overlay PNG studio to showcase your heart, circle, or star route trace as a transparent sticker.",
-      },
-    ],
-    faqs: [
-      {
-        question: "What GPS art shapes are built into Fake My Run?",
-        answer:
-          "Fake My Run includes one-click Circle, Heart, and Star shape templates alongside a Manual click-to-draw tool for custom figures, initials, or loops.",
-      },
-      {
-        question: "Can I control how long my heart or star GPS route is?",
-        answer:
-          "Yes. When a shape tool is selected, pick a target distance preset (3K, 5K, 10K, or Half in metric; 2, 3, 5, or 10 mi in imperial) to scale the generated shape automatically.",
-      },
-      {
-        question: "Should I align GPS art to roads?",
-        answer:
-          "If you want the activity to follow real city streets, click Align Path to Road. If you want a crisp geometric heart or star silhouette—for example over a large park or open area—you can export without road alignment.",
-      },
-      {
-        question: "Does GPS art include realistic timestamps and elevation?",
-        answer:
-          "Yes. Every generated shape receives terrain elevation samples, pace variability, optional GPS jitter, heart rate, and cadence before exporting to GPX or FIT.",
-      },
-      {
-        question: "Can I export just a transparent PNG of my GPS art trace?",
-        answer:
-          "Yes. Open Stats Overlay PNG after generating your shape to download a transparent PNG showing your route silhouette alongside distance, pace, and duration.",
-      },
-    ],
-  },
-  {
-    id: "how-to-upload-gpx-to-strava",
-    slug: "how-to-upload-gpx-to-strava",
-    lang: "en",
-    langLabel: "English",
-    navLabel: "Upload GPX Guide",
-    title: "How to Upload a GPX or FIT File to Strava & Garmin Connect",
-    description:
-      "Step-by-step guide to creating a realistic GPX or FIT activity file and uploading it to Strava Web or Garmin Connect, with tips for timestamps, sport types, and troubleshooting.",
-    keywords:
-      "how to fake strava, how to fake a strava run, upload gpx to strava, import fit to garmin, strava manual file upload",
-    h1: "How to Upload a GPX or FIT File to Strava & Garmin",
-    subtitle:
-      "Generate a realistic activity below, then follow four straightforward steps to upload your .gpx or .fit file to Strava Web or Garmin Connect.",
-    priority: "0.8",
-    initialApp: {},
-    guideHeading: "Step-by-Step GPX & FIT Upload Guide",
-    guideIntro:
-      "Strava and Garmin Connect both support direct file imports through their web dashboards.",
-    guideSteps: [
-      {
-        title: "1. Create & Download Your GPX or FIT File",
-        body: "Draw your route on the map below, align it to roads, verify your sport type, date, start time, and pace, then click Download GPX (.gpx) or Download FIT (.fit).",
-      },
-      {
-        title: "2. Upload on Strava Web",
-        body: 'Sign in at strava.com in a desktop or mobile browser, click the "+" icon in the top-right header, choose "Upload Activity", switch to the "File" tab, and select your .gpx or .fit file.',
-      },
-      {
-        title: "3. Import on Garmin Connect Web",
-        body: 'Sign in at connect.garmin.com, click the cloud-upload icon in the top-right corner, select "Import Data", and drop your .gpx or .fit file to add it to your Activities list.',
-      },
-      {
-        title: "4. Verify Sport, Privacy & Details Before Saving",
-        body: "Confirm the activity title, sport category, and visibility setting before clicking Save. If Strava flags a duplicate timestamp, pick a different date or start time and re-export.",
-      },
-    ],
-    faqs: [
-      {
-        question: "Can I upload a GPX file from the Strava mobile app?",
-        answer:
-          "The native Strava iOS and Android apps do not have a built-in GPX file uploader. Open strava.com/upload/select in your mobile browser (Chrome or Safari) to upload .gpx or .fit files directly from your phone.",
-      },
-      {
-        question: "Why did Strava say my upload is a duplicate activity?",
-        answer:
-          "Strava rejects files whose start timestamp matches an existing activity on your account. Change the Date or Start Time in the Activity Details panel, download a new file, and upload again.",
-      },
-      {
-        question: "Is GPX or FIT better when uploading to Strava and Garmin?",
-        answer:
-          "Both formats work reliably. FIT 2.0 (.fit) is compact and natively carries heart rate, cadence, speed, and elevation records the way GPS watches do, while GPX 1.1 (.gpx) is easy to inspect and universally accepted.",
-      },
-      {
-        question: "Why does Strava sometimes show slightly different elevation?",
-        answer:
-          "Strava may cross-check GPS tracks against its own elevation basemap depending on device metadata and elevation smoothing. Exporting with real terrain elevation and road alignment keeps numbers closely aligned.",
-      },
-      {
-        question: "Does Garmin Connect sync imported FIT activities to Strava?",
-        answer:
-          "If your Garmin Connect account is linked to Strava, activities imported into Garmin Connect typically sync automatically, or you can upload the same FIT/GPX file directly to Strava.",
-      },
-    ],
-  },
-  {
-    id: "gpx-editor",
-    slug: "gpx-editor",
-    lang: "en",
-    langLabel: "English",
-    navLabel: "GPX Editor",
-    title: "Free Online GPX Editor & GPX to FIT Converter — Edit Pace & Date",
-    description:
-      "Import any existing .gpx file directly in your browser to change its date, start time, pace, sport type, title, or heart rate and cadence, align it to roads, and re-export as GPX, FIT, or PNG.",
-    keywords:
-      "gpx editor, edit gpx file, change gpx pace date, gpx to fit converter, online gpx editor free, modify gpx timestamps",
-    h1: "Online GPX Editor & GPX to FIT Converter",
-    subtitle:
-      "Upload any existing .gpx track directly in your browser to edit pace, date, start time, sport, title, and sensor telemetry, then re-export as GPX 1.1, Garmin FIT 2.0, or PNG.",
-    ctaLabel: "Import GPX File",
-    priority: "0.8",
-    initialApp: { highlightGpxImport: true },
-    guideHeading: "How to Edit a GPX File or Convert GPX to FIT",
-    guideIntro:
-      "Your GPX file is parsed locally in your browser — nothing is uploaded to a server.",
-    guideSteps: [
-      {
-        title: "1. Import Your Existing .gpx Track",
-        body: "Click Import GPX on the map toolbar and select any .gpx file. The route, detected sport, distance, and average pace load onto the map immediately.",
-      },
-      {
-        title: "2. Edit Pace, Sport, Date, Time & Title",
-        body: "Adjust the activity title, description, sport type (Run, Ride, Walk, Hike), start date and time, or drag the pace/speed slider to recalculate every trackpoint timestamp.",
-      },
-      {
-        title: "3. Re-Align to Roads or Add Sensor Telemetry",
-        body: "Optionally click Align Path to Road to clean up noisy GPS tracks, and expand Realism & Sensors to configure heart rate, cadence, pace variability, and GPS drift.",
-      },
-      {
-        title: "4. Re-Export as GPX, Garmin FIT, or PNG Overlay",
-        body: "Save your updated file as GPX 1.1, convert it directly to a Garmin FIT 2.0 (.fit) activity file, or generate a transparent stats overlay PNG from the edited track.",
-      },
-    ],
-    faqs: [
-      {
-        question: "Can I change the date, start time, and pace of a GPX file?",
-        answer:
-          "Yes. After clicking Import GPX, set any new Date, Start Time, and target Pace or Speed. When you download, Fake My Run regenerates consistent timestamps across every trackpoint.",
-      },
-      {
-        question: "Can I convert a GPX file to a Garmin FIT file?",
-        answer:
-          "Yes. Import your .gpx file, review the sport, pace, and optional heart rate and cadence settings, then click Download FIT to export a Garmin FIT 2.0 (.fit) file.",
-      },
-      {
-        question: "Are my uploaded GPX files sent to a server?",
-        answer:
-          "No. GPX parsing, timestamp recalculation, FIT encoding, and PNG rendering all happen locally in your browser. Road alignment only queries Mapbox directions if you explicitly click Align Path to Road.",
-      },
-      {
-        question: "Can I fix a glitchy GPS track by snapping it to roads?",
-        answer:
-          "Yes. Once imported, click Align Path to Road to snap waypoints onto real roads and paths, or use Undo, Close Loop, and Out & Back tools to refine the geometry.",
-      },
-      {
-        question: "Can I change a walk or ride GPX into a run (or vice versa)?",
-        answer:
-          "Yes. After importing your GPX, switch the Activity Type selector between Run, Ride, Walk, and Hike before exporting as GPX or FIT.",
-      },
-    ],
-  },
-  {
     id: "locale-id",
     slug: "id",
     lang: "id",
     langLabel: "Bahasa Indonesia",
-    navLabel: "Bahasa Indonesia",
     hreflangGroup: "home-i18n",
     title:
       "Fake My Run Gratis — Buat Rute Lari GPX, FIT & Overlay Strava PNG",
@@ -596,7 +180,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     subtitle:
       "Gambar rute lari, gowes, jalan kaki, atau hiking di peta asli, sesuaikan pace, detak jantung, dan elevasi, lalu ekspor ke file GPX, Garmin FIT, atau PNG overlay transparan untuk Instagram Story.",
     priority: "0.8",
-    initialApp: {},
     guideHeading: "Cara Membuat Rute Lari GPX & Overlay Strava dalam 3 Langkah",
     guideIntro:
       "Semua proses berjalan langsung di browser Anda — gratis sepenuhnya tanpa daftar akun dan tanpa watermark.",
@@ -647,7 +230,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     slug: "vi",
     lang: "vi",
     langLabel: "Tiếng Việt",
-    navLabel: "Tiếng Việt",
     hreflangGroup: "home-i18n",
     title:
       "Fake My Run Miễn Phí — Tạo File GPX Chạy Bộ, FIT & Overlay Strava",
@@ -659,7 +241,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     subtitle:
       "Vẽ cung đường chạy bộ, đạp xe, đi bộ hoặc leo núi ngay trên bản đồ, bám sát đường thực tế, tùy chỉnh pace và nhịp tim rồi xuất file GPX, Garmin FIT hoặc ảnh PNG trong suốt.",
     priority: "0.8",
-    initialApp: {},
     guideHeading: "3 Bước Tạo File GPX Chạy Bộ Thực Tế Cho Strava",
     guideIntro:
       "Mọi thao tác xử lý ngay trên trình duyệt của bạn, hoàn toàn miễn phí và không gắn logo bản quyền.",
@@ -710,7 +291,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     slug: "pt",
     lang: "pt",
     langLabel: "Português",
-    navLabel: "Português",
     hreflangGroup: "home-i18n",
     title:
       "Fake My Run Grátis — Criar Corrida Falsa no Strava, GPX, FIT e PNG",
@@ -722,7 +302,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     subtitle:
       "Desenhe percursos de corrida, ciclismo, caminhada ou trilha em ruas reais, ajuste pace, batimentos e altimetria e exporte em GPX, Garmin FIT ou PNG transparente para Stories.",
     priority: "0.8",
-    initialApp: {},
     guideHeading: "Como Gerar uma Atividade GPX Realista em 3 Passos",
     guideIntro:
       "Tudo funciona direto no navegador, sem precisar criar conta, sem limites e sem marca d'água.",
@@ -773,7 +352,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     slug: "es",
     lang: "es",
     langLabel: "Español",
-    navLabel: "Español",
     hreflangGroup: "home-i18n",
     title:
       "Fake My Run Gratis — Crear Carrera Falsa en Strava, GPX, FIT y PNG",
@@ -785,7 +363,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     subtitle:
       "Traza rutas de carrera, ciclismo, caminata o senderismo sobre calles reales, ajusta ritmo, pulso y desnivel, y exporta archivos GPX, Garmin FIT o gráficos PNG transparentes.",
     priority: "0.8",
-    initialApp: {},
     guideHeading: "Cómo Crear una Actividad GPX Realista en 3 Pasos",
     guideIntro:
       "Funciona directamente en tu navegador, sin cuentas, sin límites y sin marcas de agua.",
@@ -836,7 +413,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     slug: "fr",
     lang: "fr",
     langLabel: "Français",
-    navLabel: "Français",
     hreflangGroup: "home-i18n",
     title:
       "Fake My Run Gratuit — Créer un Faux Run Strava, GPX, FIT & Overlay PNG",
@@ -848,7 +424,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     subtitle:
       "Dessinez un parcours de course, vélo, marche ou randonnée sur de vraies routes, ajustez allure, cardio et dénivelé, puis téléchargez un fichier GPX, Garmin FIT ou un PNG transparent.",
     priority: "0.8",
-    initialApp: {},
     guideHeading: "Créer une Activité GPX Réaliste en 3 Étapes",
     guideIntro:
       "Tout s'exécute directement dans votre navigateur, sans compte, sans limite et sans filigrane.",
@@ -899,7 +474,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     slug: "de",
     lang: "de",
     langLabel: "Deutsch",
-    navLabel: "Deutsch",
     hreflangGroup: "home-i18n",
     title:
       "Fake My Run Kostenlos — Fake Strava Lauf, GPX, FIT & PNG Overlay",
@@ -911,7 +485,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
     subtitle:
       "Zeichne Lauf-, Rad-, Geh- oder Wanderstrecken auf echten Straßen, konfiguriere Pace, Herzfrequenz und Höhenprofil und exportiere GPX, Garmin FIT oder transparente PNG-Overlays.",
     priority: "0.8",
-    initialApp: {},
     guideHeading: "In 3 Schritten zur realistischen GPX-Aktivität",
     guideIntro:
       "Alles läuft direkt im Browser — komplett kostenlos, ohne Account und ohne Wasserzeichen.",
@@ -961,9 +534,6 @@ export const SEO_PAGES: SeoPageConfig[] = [
 
 export const HOME_PAGE: SeoPageConfig = SEO_PAGES[0];
 
-export const TOOL_PAGES: SeoPageConfig[] = SEO_PAGES.filter(
-  (page) => page.slug !== "" && page.lang === "en"
-);
 
 export const LOCALE_PAGES: SeoPageConfig[] = SEO_PAGES.filter(
   (page) => page.lang !== "en"

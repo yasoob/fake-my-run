@@ -1,8 +1,7 @@
 import {
   HOME_PAGE,
-  LOCALE_PAGES,
+  SEO_PAGES,
   SITE_ORIGIN,
-  TOOL_PAGES,
   getCanonicalUrl,
   getHreflangLinks,
   getPagePath,
@@ -74,19 +73,10 @@ export function buildPageJsonLd(page: SeoPageConfig): {
 }
 
 export function renderStaticPageShell(page: SeoPageConfig): string {
-  const toolLinks = [HOME_PAGE, ...TOOL_PAGES]
-    .map(
-      (target) =>
-        `<li><a href="${escapeHtml(getPagePath(target))}">${escapeHtml(target.navLabel)}</a></li>`
-    )
-    .join("");
-
-  const localeLinks = [HOME_PAGE, ...LOCALE_PAGES]
-    .map(
-      (target) =>
-        `<li><a href="${escapeHtml(getPagePath(target))}" hreflang="${escapeHtml(target.lang)}">${escapeHtml(target.langLabel)}</a></li>`
-    )
-    .join("");
+  const localeLinks = SEO_PAGES.map(
+    (target) =>
+      `<li><a href="${escapeHtml(getPagePath(target))}" hreflang="${escapeHtml(target.lang)}">${escapeHtml(target.langLabel)}</a></li>`
+  ).join("");
 
   const stepsHtml = page.guideSteps
     .map(
@@ -103,17 +93,13 @@ export function renderStaticPageShell(page: SeoPageConfig): string {
     .join("");
 
   return [
-    `<header><a href="/">Fake My Run</a></header>`,
+    `<header><a href="/">Fake My Run</a><nav aria-label="Languages"><ul>${localeLinks}</ul></nav></header>`,
     `<main>`,
     `<h1>${escapeHtml(page.h1)}</h1>`,
     `<p>${escapeHtml(page.subtitle)}</p>`,
     `<section><h2>${escapeHtml(page.guideHeading)}</h2><p>${escapeHtml(page.guideIntro)}</p><ol>${stepsHtml}</ol></section>`,
     `<section><h2>Frequently Asked Questions</h2>${faqsHtml}</section>`,
     `</main>`,
-    `<footer>`,
-    `<nav aria-label="Tools and Guides"><ul>${toolLinks}</ul></nav>`,
-    `<nav aria-label="Languages"><ul>${localeLinks}</ul></nav>`,
-    `</footer>`,
   ].join("");
 }
 
@@ -283,15 +269,7 @@ export function generateSitemapXml(
 
 export function generateLlmsTxt(pages: SeoPageConfig[]): string {
   const home = pages.find((page) => page.slug === "") ?? HOME_PAGE;
-  const toolPages = pages.filter(
-    (page) => page.slug !== "" && page.lang === "en"
-  );
   const localePages = pages.filter((page) => page.lang !== "en");
-
-  const toolLines = [home, ...toolPages].map(
-    (page) =>
-      `- [${page.navLabel}](${getCanonicalUrl(page)}): ${page.description}`
-  );
 
   const localeLines = localePages.map(
     (page) =>
@@ -307,9 +285,9 @@ export function generateLlmsTxt(pages: SeoPageConfig[]): string {
     "",
     ...WEB_APP_FEATURE_LIST.map((feature) => `- ${feature}`),
     "",
-    "## Tools & Guides",
+    "## Primary App",
     "",
-    ...toolLines,
+    `- [Fake My Run (English)](${getCanonicalUrl(home)}): ${home.description}`,
     "",
     "## Localized Pages",
     "",

@@ -19,7 +19,7 @@ import { LocationSearch } from "./components/LocationSearch";
 import RunDetailsPanel from "./components/RunDetailsPanel";
 import DrawTool from "./components/DrawTool";
 import "./App.css";
-import { FAQ } from "./components/FAQ";
+import { SeoContextBanner, SeoSection } from "./components/SeoSection";
 import keyIcon from "./assets/key.svg";
 import githubIcon from "./assets/github.svg";
 import TokenDialog from "./components/TokenDialog";
@@ -55,9 +55,11 @@ import {
 } from "./lib/gpx";
 import { encodeFitActivity } from "./lib/fit";
 import { trackEvent } from "./lib/gtag";
+import { resolveSeoPage, type InitialAppConfig } from "./seo/pages";
 
 const ProfileCharts = lazy(() => import("./components/ProfileCharts"));
 const OverlayDialog = lazy(() => import("./components/OverlayDialog"));
+const PaceCalculator = lazy(() => import("./components/PaceCalculator"));
 
 const INITIAL_CENTER: [number, number] = [-74.0242, 40.6941];
 const INITIAL_ZOOM = 13;
@@ -127,17 +129,23 @@ type AppAction =
   | { type: "SET_SHOW_MARKERS"; payload: boolean }
   | { type: "CLEAR_ALL" };
 
-function createInitialState(): AppState {
+function createInitialState(initialApp: InitialAppConfig = {}): AppState {
+  const sport: SportType = initialApp.sport ?? "running";
+  const sportConfig = SPORT_CONFIGS[sport];
   return {
     waypoints: [],
     snappedTrack: null,
     elevations: [],
     isLoadingRoute: false,
-    sport: "running",
+    sport,
     units: detectDefaultUnits(),
-    pace: SPORT_CONFIGS.running.defaultPaceMinPerKm,
-    realism: { ...DEFAULT_REALISM },
-    drawMode: "manual",
+    pace: sportConfig.defaultPaceMinPerKm,
+    realism: {
+      ...DEFAULT_REALISM,
+      avgHeartRate: sportConfig.defaultHeartRate,
+      avgCadence: sportConfig.defaultCadence,
+    },
+    drawMode: initialApp.drawMode ?? "manual",
     showMarkers: true,
   };
 }
@@ -235,6 +243,7 @@ function appReducer(state: AppState, action: AppAction): AppState {
 }
 
 function App() {
+  const seoPage = useMemo(() => resolveSeoPage(window.location.pathname), []);
   const mapRef = useRef<MapboxMap | null>(null);
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const gpxInputRef = useRef<HTMLInputElement>(null);
@@ -249,7 +258,7 @@ function App() {
   } | null>(null);
   const [activityDetails, setActivityDetails] = useState<ActivityDetails>(
     () => ({
-      name: SPORT_CONFIGS.running.defaultName,
+      name: SPORT_CONFIGS[seoPage.initialApp.sport ?? "running"].defaultName,
       date: new Date(),
       time: "07:00",
       description: "",
@@ -262,9 +271,14 @@ function App() {
 
   const [state, dispatch] = useReducer(
     appReducer,
-    undefined,
+    seoPage.initialApp,
     createInitialState
   );
+
+  useEffect(() => {
+    document.title = seoPage.title;
+    document.documentElement.lang = seoPage.lang;
+  }, [seoPage]);
 
   const activeCoords = useMemo(
     () => state.snappedTrack ?? state.waypoints,
@@ -885,13 +899,50 @@ function App() {
     dispatch({ type: "CLEAR_ALL" });
   };
 
+  const handleApplyPaceCalculator = useCallback(
+    (paceMinPerKm: number, distanceKm: number) => {
+      const sportConfig = SPORT_CONFIGS[state.sport];
+      const clampedPace = Math.min(
+        sportConfig.maxPaceMinPerKm,
+        Math.max(sportConfig.minPaceMinPerKm, paceMinPerKm)
+      );
+      dispatch({ type: "SET_PACE", payload: clampedPace });
+      setTargetDistanceKm(distanceKm);
+      trackEvent("apply_pace_calculator", {
+        pace_min_per_km: Number(paceMinPerKm.toFixed(2)),
+        distance_km: Number(distanceKm.toFixed(2)),
+        units: state.units,
+      });
+      document
+        .getElementById("map-container")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    },
+    [state.sport, state.units]
+  );
+
+  const bannerPrimaryAction =
+    seoPage.id === "strava-overlay-generator"
+      ? handleOpenOverlay
+      : seoPage.id === "gpx-editor"
+        ? () => gpxInputRef.current?.click()
+        : undefined;
+
   return (
     <>
       <div className="w-full flex items-center justify-between px-4 py-3 bg-red-500 text-white shadow-md gap-3">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-            Fake My Run
-          </h1>
+          {seoPage.slug === "" ? (
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+              Fake My Run
+            </h1>
+          ) : (
+            <a
+              href="/"
+              className="text-2xl sm:text-3xl font-bold tracking-tight hover:opacity-95"
+            >
+              Fake My Run
+            </a>
+          )}
           <span className="hidden sm:inline-flex items-center rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5 text-xs font-medium text-white">
             100% Free
           </span>
@@ -963,6 +1014,33 @@ function App() {
         onSave={handleSaveToken}
         onReset={handleResetToken}
       />
+
+      {seoPage.slug !== "" && (
+        <SeoContextBanner
+          page={seoPage}
+          onPrimaryAction={bannerPrimaryAction}
+        />
+      )}
+
+      {seoPage.initialApp.showPaceCalculator && (
+        <section className="w-full bg-gray-50 border-b border-gray-200 py-6 px-4">
+          <div className="max-w-3xl mx-auto">
+            <Suspense
+              fallback={
+                <div className="bg-white rounded-lg border border-gray-200 p-6 text-center text-sm text-gray-500">
+                  Loading pace calculator…
+                </div>
+              }
+            >
+              <PaceCalculator
+                units={state.units}
+                initialPaceMinPerKm={state.pace}
+                onApplyToGenerator={handleApplyPaceCalculator}
+              />
+            </Suspense>
+          </div>
+        </section>
+      )}
 
       <div className="grid grid-cols-12 min-h-screen">
         <div className="col-span-12 md:col-span-8 md:col-start-1 md:row-start-1 relative">
@@ -1093,7 +1171,11 @@ function App() {
               <button
                 type="button"
                 onClick={() => gpxInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-full bg-white text-gray-800 border border-gray-300 px-3.5 py-2 shadow-md text-sm font-medium hover:bg-gray-50 hover:cursor-pointer"
+                className={`inline-flex items-center gap-1.5 rounded-full bg-white text-gray-800 border px-3.5 py-2 shadow-md text-sm font-medium hover:bg-gray-50 hover:cursor-pointer ${
+                  seoPage.initialApp.highlightGpxImport
+                    ? "border-red-400 ring-2 ring-red-500/35"
+                    : "border-gray-300"
+                }`}
                 title="Import an existing GPX file to edit"
               >
                 <Upload className="w-4 h-4 text-red-500" />
@@ -1179,7 +1261,7 @@ function App() {
         </Suspense>
       )}
 
-      <FAQ />
+      <SeoSection page={seoPage} />
     </>
   );
 }

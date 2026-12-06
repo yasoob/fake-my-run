@@ -20,7 +20,8 @@ export type AnalyticsEventName =
   | "out_and_back"
   | "import_gpx"
   | "select_preset"
-  | "toggle_realism";
+  | "toggle_realism"
+  | "apply_pace_calculator";
 
 declare global {
   interface Window {

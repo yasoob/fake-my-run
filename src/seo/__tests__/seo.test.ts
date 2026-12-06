@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import {
   HOME_PAGE,
@@ -10,6 +11,13 @@ import {
   getPagePath,
   resolveSeoPage,
 } from "../pages";
+import {
+  buildPageJsonLd,
+  escapeHtml,
+  generateLlmsTxt,
+  generateSitemapXml,
+  injectPageIntoTemplate,
+} from "../prerenderHtml";
 import {
   PACE_DISTANCE_PRESETS,
   buildStandardSplits,
@@ -194,5 +202,125 @@ describe("paceCalculator", () => {
 
     expect(buildStandardSplits(0, 5)).toEqual([]);
     expect(buildStandardSplits(5, 0)).toEqual([]);
+  });
+});
+
+describe("prerenderHtml", () => {
+  const templateHtml = readFileSync(
+    new URL("../../../index.html", import.meta.url),
+    "utf8"
+  );
+
+  test("injects unique metadata, valid JSON-LD, static root HTML, and hreflang for all 13 pages", () => {
+    const renderedTitles = new Set<string>();
+
+    for (const page of SEO_PAGES) {
+      const html = injectPageIntoTemplate(templateHtml, page);
+      const canonical = getCanonicalUrl(page);
+
+      expect(html).toContain(`<html lang="${escapeHtml(page.lang)}"`);
+
+      const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/);
+      expect(titleMatch?.[1]).toBe(escapeHtml(page.title));
+      renderedTitles.add(titleMatch?.[1] ?? "");
+
+      expect(html).toContain(
+        `<link rel="canonical" href="${escapeHtml(canonical)}" />`
+      );
+      expect(html).toContain(
+        `<meta property="og:url" content="${escapeHtml(canonical)}" />`
+      );
+
+      const jsonLdMatches = [
+        ...html.matchAll(
+          /<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/g
+        ),
+      ];
+      expect(jsonLdMatches).toHaveLength(2);
+
+      const webApp = JSON.parse(jsonLdMatches[0][1]) as Record<string, unknown>;
+      expect(webApp["@type"]).toBe("WebApplication");
+      expect(webApp.url).toBe(canonical);
+      expect(webApp.inLanguage).toBe(page.lang);
+
+      const faqLd = JSON.parse(jsonLdMatches[1][1]) as {
+        "@type": string;
+        mainEntity: Array<{ name: string; acceptedAnswer: { text: string } }>;
+      };
+      expect(faqLd["@type"]).toBe("FAQPage");
+      expect(faqLd.mainEntity).toHaveLength(page.faqs.length);
+      expect(faqLd.mainEntity[0].name).toBe(page.faqs[0].question);
+
+      const rootMatch = html.match(
+        /<div\s+id="root">([\s\S]*?)<\/div>\s*<script/
+      );
+      expect(rootMatch).not.toBeNull();
+      const rootContent = rootMatch?.[1] ?? "";
+      expect(rootContent.length).toBeGreaterThan(200);
+      expect(rootContent).toContain(`<h1>${escapeHtml(page.h1)}</h1>`);
+      expect(rootContent).toContain(escapeHtml(page.faqs[0].question));
+
+      const expectedHreflang = getHreflangLinks(page);
+      const hreflangMatches = [
+        ...html.matchAll(/<link\s+rel="alternate"\s+hreflang="([^"]+)"\s+href="([^"]+)"\s*\/>/g),
+      ];
+      expect(hreflangMatches).toHaveLength(expectedHreflang.length);
+      for (const link of expectedHreflang) {
+        expect(html).toContain(
+          `<link rel="alternate" hreflang="${link.hreflang}" href="${link.href}" />`
+        );
+      }
+    }
+
+    expect(renderedTitles.size).toBe(SEO_PAGES.length);
+  });
+
+  test("escapes </ sequences inside JSON-LD and throws on broken templates", () => {
+    const hostilePage = {
+      ...HOME_PAGE,
+      description: "Test </script><script>alert(1)</script>",
+    };
+    const { webAppJson } = buildPageJsonLd(hostilePage);
+    expect(webAppJson).not.toContain("</script>");
+    expect(JSON.parse(webAppJson).description).toBe(hostilePage.description);
+
+    expect(() =>
+      injectPageIntoTemplate("<html><head></head><body></body></html>", HOME_PAGE)
+    ).toThrow();
+  });
+
+  test("generateSitemapXml emits all 13 routes and xhtml:link hreflang alternates", () => {
+    const xml = generateSitemapXml(SEO_PAGES, "2026-12-06");
+
+    expect(xml).toContain('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
+    expect(xml).toContain('xmlns:xhtml="http://www.w3.org/1999/xhtml"');
+
+    for (const page of SEO_PAGES) {
+      expect(xml).toContain(`<loc>${getCanonicalUrl(page)}</loc>`);
+    }
+
+    const locMatches = xml.match(/<loc>/g) ?? [];
+    expect(locMatches).toHaveLength(13);
+
+    const xhtmlMatches = xml.match(/<xhtml:link\s+rel="alternate"/g) ?? [];
+    // 7 home-i18n routes × 8 alternates (7 languages + x-default)
+    expect(xhtmlMatches).toHaveLength(56);
+  });
+
+  test("generateLlmsTxt includes home, all 6 tool/guide URLs, and all 6 localized URLs", () => {
+    const llms = generateLlmsTxt(SEO_PAGES);
+
+    expect(llms).toContain("# Fake My Run");
+    expect(llms).toContain(getCanonicalUrl(HOME_PAGE));
+
+    for (const page of TOOL_PAGES) {
+      expect(llms).toContain(getCanonicalUrl(page));
+      expect(llms).toContain(page.navLabel);
+    }
+
+    for (const page of LOCALE_PAGES) {
+      expect(llms).toContain(getCanonicalUrl(page));
+      expect(llms).toContain(page.langLabel);
+    }
   });
 });

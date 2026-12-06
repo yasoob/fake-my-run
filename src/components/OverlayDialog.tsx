@@ -55,9 +55,15 @@ const THEME_OPTIONS: { id: OverlayTheme; label: string }[] = [
   { id: "light", label: "Light" },
 ];
 
-const CHECKERBOARD_STYLE: React.CSSProperties = {
+const LIGHT_CHECKERBOARD_STYLE: React.CSSProperties = {
   backgroundImage:
     "repeating-conic-gradient(#e5e7eb 0% 25%, #f9fafb 0% 50%)",
+  backgroundSize: "16px 16px",
+};
+
+const DARK_CHECKERBOARD_STYLE: React.CSSProperties = {
+  backgroundImage:
+    "repeating-conic-gradient(#334155 0% 25%, #475569 0% 50%)",
   backgroundSize: "16px 16px",
 };
 
@@ -208,7 +214,11 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
           <div className="flex flex-col gap-2">
             <div
               className="rounded-lg border border-gray-200 p-4 flex items-center justify-center min-h-[260px]"
-              style={CHECKERBOARD_STYLE}
+              style={
+                theme === "transparent" && accent.toLowerCase() !== "#111827"
+                  ? DARK_CHECKERBOARD_STYLE
+                  : LIGHT_CHECKERBOARD_STYLE
+              }
             >
               <canvas
                 ref={setCanvasEl}

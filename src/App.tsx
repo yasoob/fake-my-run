@@ -523,8 +523,11 @@ function App() {
   };
 
   // Initialize map lazily with dynamic mapbox-gl import
+  const [mapRetryCount, setMapRetryCount] = useState(0);
+
   useEffect(() => {
     let cancelled = false;
+    let mapLoaded = false;
     let mapInstance: MapboxMap | null = null;
 
     async function initializeMap() {
@@ -551,12 +554,13 @@ function App() {
 
         map.on("error", (e) => {
           console.error("Mapbox error:", e);
-          if (e.error?.message?.includes("Unauthorized")) {
+          const msg = e.error?.message ?? "";
+          if (msg.includes("Unauthorized") || msg.includes("401")) {
             setMapError(
               "Invalid access token. Please update your Mapbox access token."
             );
             setShowTokenDialog(true);
-          } else {
+          } else if (!mapLoaded) {
             setMapError(
               "Failed to load map resources. Please check your internet connection."
             );
@@ -565,6 +569,7 @@ function App() {
 
         map.on("load", () => {
           if (cancelled) return;
+          mapLoaded = true;
           try {
             map.addSource("mapbox-dem", {
               type: "raster-dem",
@@ -616,7 +621,7 @@ function App() {
         mapRef.current = null;
       }
     };
-  }, [accessToken]);
+  }, [accessToken, mapRetryCount]);
 
   // Sync route line and waypoint circle layer declaratively (zero DOM markers)
   useEffect(() => {
@@ -960,9 +965,9 @@ function App() {
       />
 
       <div className="grid grid-cols-12 min-h-screen">
-        <div className="col-span-12 md:col-span-8 relative">
+        <div className="col-span-12 md:col-span-8 md:col-start-1 md:row-start-1 relative">
           <div className="h-[400px] md:h-[800px] w-full relative">
-            <div className="absolute top-2 left-2 z-10 w-[calc(100%-1rem-39px)] flex gap-2">
+            <div className="absolute top-2 left-2 z-30 w-[calc(100%-1rem-39px)] flex gap-2">
               <div className="flex-1">
                 <LocationSearch
                   onSelect={handleRetrieve}
@@ -986,15 +991,24 @@ function App() {
               >
                 {mapError && (
                   <div className="absolute inset-0 flex items-center justify-center bg-gray-100 z-20">
-                    <div className="text-center p-4 text-base">
-                      <p className="text-red-600 mb-4">{mapError}</p>
-                      <button
-                        type="button"
-                        onClick={() => setShowTokenDialog(true)}
-                        className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600 hover:cursor-pointer"
-                      >
-                        Update Access Token
-                      </button>
+                    <div className="text-center p-4 text-base space-y-3">
+                      <p className="text-red-600">{mapError}</p>
+                      <div className="flex items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setMapRetryCount((c) => c + 1)}
+                          className="bg-white text-gray-800 border border-gray-300 px-4 py-2 rounded hover:bg-gray-50 hover:cursor-pointer"
+                        >
+                          Retry
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowTokenDialog(true)}
+                          className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600 hover:cursor-pointer"
+                        >
+                          Update Access Token
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1004,7 +1018,7 @@ function App() {
             {importFeedback && (
               <div
                 role="status"
-                className={`absolute top-14 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-md max-w-[calc(100%-2rem)] ${
+                className={`absolute top-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-medium shadow-md max-w-[calc(100%-2rem)] ${
                   importFeedback.kind === "success"
                     ? "bg-white border-gray-200 text-gray-800"
                     : "bg-red-50 border-red-200 text-red-700"
@@ -1023,7 +1037,7 @@ function App() {
             )}
 
             {state.waypoints.length >= 1 && (
-              <div className="absolute bottom-4 left-4 right-36 z-10 flex flex-wrap items-center gap-2">
+              <div className="absolute bottom-4 left-4 right-36 z-30 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={handleUndo}
@@ -1068,7 +1082,7 @@ function App() {
               </div>
             )}
 
-            <div className="absolute bottom-8 right-3 z-10">
+            <div className="absolute bottom-8 right-3 z-30">
               <input
                 ref={gpxInputRef}
                 type="file"
@@ -1087,26 +1101,9 @@ function App() {
               </button>
             </div>
           </div>
-
-          <Suspense
-            fallback={
-              <div className="w-full p-6 text-center text-sm text-gray-500 bg-white">
-                Loading elevation &amp; pace charts…
-              </div>
-            }
-          >
-            <ProfileCharts
-              coords={activeCoords}
-              pace={state.pace}
-              paceVariability={state.realism.paceVariability}
-              distanceTotal={distance}
-              elevations={state.elevations}
-              units={state.units}
-              sport={state.sport}
-            />
-          </Suspense>
         </div>
-        <div className="col-span-12 md:col-span-4 bg-white p-6 space-y-4 md:sticky md:top-0 md:self-start md:max-h-screen md:overflow-y-auto">
+
+        <div className="col-span-12 md:col-span-4 md:col-start-9 md:row-start-1 md:row-span-2 bg-white p-6 space-y-4 md:sticky md:top-0 md:self-start md:max-h-screen md:overflow-y-auto">
           <DrawTool
             sport={state.sport}
             onSportChange={handleSportChange}
@@ -1141,6 +1138,26 @@ function App() {
             onDownloadFit={downloadFit}
             onOpenOverlay={handleOpenOverlay}
           />
+        </div>
+
+        <div className="col-span-12 md:col-span-8 md:col-start-1 md:row-start-2">
+          <Suspense
+            fallback={
+              <div className="w-full p-6 text-center text-sm text-gray-500 bg-white">
+                Loading elevation &amp; pace charts…
+              </div>
+            }
+          >
+            <ProfileCharts
+              coords={activeCoords}
+              pace={state.pace}
+              paceVariability={state.realism.paceVariability}
+              distanceTotal={distance}
+              elevations={state.elevations}
+              units={state.units}
+              sport={state.sport}
+            />
+          </Suspense>
         </div>
       </div>
 

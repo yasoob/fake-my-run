@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import { trackEvent } from "../lib/gtag";
 
 interface SearchResult {
   display_name: string;
@@ -54,6 +55,7 @@ export function LocationSearch({
   const handleSelect = (result: SearchResult) => {
     setQuery(result.display_name);
     setIsOpen(false);
+    trackEvent("location_search");
     onSelect([parseFloat(result.lon), parseFloat(result.lat)]);
   };
 

@@ -16,6 +16,7 @@ interface TokenDialogProps {
   currentToken: string;
   onClose: () => void;
   onSave: (token: string) => void;
+  onReset: () => void;
 }
 
 function TokenDialog({
@@ -23,10 +24,10 @@ function TokenDialog({
   currentToken,
   onClose,
   onSave,
+  onReset,
 }: TokenDialogProps) {
   const [tempToken, setTempToken] = useState(currentToken);
 
-  // Reset temp token when dialog opens
   useEffect(() => {
     if (isOpen) {
       setTempToken(currentToken);
@@ -34,8 +35,21 @@ function TokenDialog({
   }, [isOpen, currentToken]);
 
   const handleSave = () => {
+    const trimmed = tempToken.trim();
+    if (!trimmed) {
+      trackEvent("reset_access_token");
+      onReset();
+      onClose();
+      return;
+    }
     trackEvent("save_access_token");
-    onSave(tempToken);
+    onSave(trimmed);
+    onClose();
+  };
+
+  const handleReset = () => {
+    trackEvent("reset_access_token");
+    onReset();
     onClose();
   };
 
@@ -46,7 +60,8 @@ function TokenDialog({
           <DialogTitle>Set Mapbox Access Token</DialogTitle>
           <DialogDescription>
             Enter your Mapbox access token. This will be saved locally and will
-            not be shared with us. You can get a free token from{" "}
+            not be shared with us. Leave blank or reset to use the built-in
+            default token. You can get a free token from{" "}
             <a
               className="text-red-500 underline"
               href="https://www.mapbox.com/signup/"
@@ -65,17 +80,32 @@ function TokenDialog({
             placeholder="pk.your_token_here"
           />
         </div>
-        <DialogFooter>
+        <DialogFooter className="flex sm:justify-between gap-2">
           <Button
-            variant="outline"
-            className="hover:cursor-pointer"
-            onClick={onClose}
+            type="button"
+            variant="ghost"
+            className="text-red-600 hover:text-red-700 hover:bg-red-50 hover:cursor-pointer"
+            onClick={handleReset}
           >
-            Cancel
+            Reset to default
           </Button>
-          <Button className="hover:cursor-pointer" onClick={handleSave}>
-            Save
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="hover:cursor-pointer"
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="hover:cursor-pointer"
+              onClick={handleSave}
+            >
+              Save
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

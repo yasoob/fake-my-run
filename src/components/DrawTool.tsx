@@ -1,10 +1,12 @@
 import React from "react";
+import { Star } from "lucide-react";
 import ManualIcon from "../assets/manual.svg?react";
 import CircleIcon from "../assets/circle.svg?react";
 import HeartIcon from "../assets/heart.svg?react";
 import { trackEvent } from "../lib/gtag";
+import type { DrawMode } from "../lib/activity";
 
-export type DrawMode = "manual" | "circle" | "heart";
+export type { DrawMode };
 
 interface DrawToolProps {
   selectedMode: DrawMode;
@@ -23,14 +25,16 @@ const DrawTool: React.FC<DrawToolProps> = ({
     { id: "manual" as const, label: "Manual", icon: ManualIcon },
     { id: "circle" as const, label: "Circle", icon: CircleIcon },
     { id: "heart" as const, label: "Heart", icon: HeartIcon },
+    { id: "star" as const, label: "Star", icon: Star },
   ];
 
   return (
     <div className="mb-6">
       <h2 className="text-xl font-bold mb-3">Draw Tool</h2>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-4 gap-2">
         {modes.map((mode) => {
           const IconComponent = mode.icon;
+          const isSelected = selectedMode === mode.id;
           return (
             <button
               key={mode.id}
@@ -38,28 +42,28 @@ const DrawTool: React.FC<DrawToolProps> = ({
                 trackEvent("select_draw_mode", { mode: mode.id });
                 onModeChange(mode.id);
               }}
-              className={`group flex flex-col items-center justify-center p-3 rounded border-2 transition-colors bg-white text-gray-700 hover:cursor-pointer ${
-                selectedMode === mode.id
+              className={`group flex flex-col items-center justify-center p-2.5 rounded border-2 transition-colors bg-white text-gray-700 hover:cursor-pointer ${
+                isSelected
                   ? "border-red-500"
                   : "border-gray-300 hover:border-red-300"
               }`}
             >
               <IconComponent
-                className={`w-8 h-8 mb-1 ${
+                className={`w-7 h-7 mb-1 ${
                   mode.id === "manual"
-                    ? selectedMode === mode.id
+                    ? isSelected
                       ? "fill-red-500"
                       : "fill-gray-300 group-hover:fill-red-300"
-                    : selectedMode === mode.id
+                    : isSelected
                     ? "stroke-red-500"
                     : "stroke-gray-300 group-hover:stroke-red-300"
                 }`}
               />
               <span
-                className={`text-sm font-medium ${
-                  selectedMode === mode.id
+                className={`text-xs font-medium ${
+                  isSelected
                     ? "text-red-500"
-                    : "text-gray-300 group-hover:text-red-300"
+                    : "text-gray-400 group-hover:text-red-300"
                 }`}
               >
                 {mode.label}

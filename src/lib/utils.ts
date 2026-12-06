@@ -37,21 +37,87 @@ export function calculateVariablePace(
   return variablePaces;
 }
 
+export function chunkWaypoints(
+  coords: [number, number][],
+  maxPerRequest: number = 25
+): [number, number][][] {
+  if (coords.length === 0) return [];
+  const limit = Math.max(2, maxPerRequest);
+  if (coords.length <= limit) return [coords];
+
+  const chunks: [number, number][][] = [];
+  let start = 0;
+  while (start < coords.length - 1) {
+    const end = Math.min(start + limit, coords.length);
+    chunks.push(coords.slice(start, end));
+    if (end >= coords.length) break;
+    start = end - 1;
+  }
+  return chunks;
+}
+
+export function closeLoop(coords: [number, number][]): [number, number][] {
+  if (coords.length < 2) return [...coords];
+  const dist = haversineDistance(coords[0], coords[coords.length - 1]);
+  if (dist > 5) {
+    return [...coords, coords[0]];
+  }
+  return [...coords];
+}
+
+export function makeOutAndBack(coords: [number, number][]): [number, number][] {
+  if (coords.length < 2) return [...coords];
+  return [...coords, ...coords.slice(0, -1).reverse()];
+}
+
+function polylineDistanceMeters(coords: [number, number][]): number {
+  let total = 0;
+  for (let i = 1; i < coords.length; i++) {
+    total += haversineDistance(coords[i - 1], coords[i]);
+  }
+  return total;
+}
+
+function scaleShapeToTargetDistance(
+  center: [number, number],
+  coords: [number, number][],
+  targetDistanceKm?: number
+): [number, number][] {
+  if (!targetDistanceKm || targetDistanceKm <= 0 || coords.length < 2) {
+    return coords;
+  }
+
+  const targetMeters = targetDistanceKm * 1000;
+  let scaled = coords;
+
+  // Two passes converge to <0.1% even at high latitudes
+  for (let iter = 0; iter < 2; iter++) {
+    const currentMeters = polylineDistanceMeters(scaled);
+    if (currentMeters <= 0) return scaled;
+    const ratio = targetMeters / currentMeters;
+    scaled = scaled.map(([lng, lat]) => [
+      center[0] + (lng - center[0]) * ratio,
+      center[1] + (lat - center[1]) * ratio,
+    ]);
+  }
+
+  return scaled;
+}
+
 export function generateCircleCoordinates(
   center: [number, number],
   zoom: number,
-  baseRadiusKm: number = 1
+  baseRadiusKm: number = 1,
+  targetDistanceKm?: number
 ): [number, number][] {
-  const points = 20; // Reduced to meet Mapbox API limitation
+  const points = 20;
   const coordinates: [number, number][] = [];
 
-  // Adjust radius based on zoom level - higher zoom = smaller radius
-  // Zoom 10 = base radius, each zoom level halves/doubles the radius
   const zoomFactor = Math.pow(2, 13 - zoom);
   const radiusKm = baseRadiusKm * zoomFactor;
 
-  // Convert radius from km to degrees (approximate)
-  const radiusLng = radiusKm / (111.32 * Math.cos((center[1] * Math.PI) / 180));
+  const cosLat = Math.max(0.2, Math.cos((center[1] * Math.PI) / 180));
+  const radiusLng = radiusKm / (111.32 * cosLat);
   const radiusLat = radiusKm / 110.54;
 
   for (let i = 0; i <= points; i++) {
@@ -61,26 +127,25 @@ export function generateCircleCoordinates(
     coordinates.push([lng, lat]);
   }
 
-  return coordinates;
+  return scaleShapeToTargetDistance(center, coordinates, targetDistanceKm);
 }
 
 export function generateHeartCoordinates(
   center: [number, number],
   zoom: number,
-  baseSize: number = 0.01
+  baseSize: number = 0.01,
+  targetDistanceKm?: number
 ): [number, number][] {
   const coordinates: [number, number][] = [];
-  const points = 20; // Reduced to meet Mapbox API limitation
+  const points = 20;
 
-  // Adjust size based on zoom level - higher zoom = smaller size
-  // Zoom 10 = base size, each zoom level halves/doubles the size
   const zoomFactor = Math.pow(2, 13 - zoom);
   const size = baseSize * zoomFactor;
+  const lngAspect = 1 / Math.max(0.2, Math.cos((center[1] * Math.PI) / 180));
 
   for (let i = 0; i <= points; i++) {
     const t = (i / points) * 2 * Math.PI;
 
-    // Heart equation: x = 16sin³(t), y = 13cos(t) - 5cos(2t) - 2cos(3t) - cos(4t)
     const x = 16 * Math.pow(Math.sin(t), 3);
     const y =
       13 * Math.cos(t) -
@@ -88,13 +153,46 @@ export function generateHeartCoordinates(
       2 * Math.cos(3 * t) -
       Math.cos(4 * t);
 
-    // Scale and translate to the center
-    const lng = center[0] + (x * size) / 16;
+    const lng = center[0] + ((x * size) / 16) * lngAspect;
     const lat = center[1] + (y * size) / 16;
     coordinates.push([lng, lat]);
   }
 
-  return coordinates;
+  return scaleShapeToTargetDistance(center, coordinates, targetDistanceKm);
+}
+
+export function generateStarCoordinates(
+  center: [number, number],
+  zoom: number,
+  targetDistanceKm?: number
+): [number, number][] {
+  const spikes = 5;
+  const zoomFactor = Math.pow(2, 13 - zoom);
+  const outerRadiusKm = 1 * zoomFactor;
+  const innerRadiusKm = outerRadiusKm * 0.42;
+
+  const cosLat = Math.max(0.2, Math.cos((center[1] * Math.PI) / 180));
+  const vertices: [number, number][] = [];
+
+  for (let i = 0; i < spikes * 2; i++) {
+    const r = i % 2 === 0 ? outerRadiusKm : innerRadiusKm;
+    const angle = (i / (spikes * 2)) * 2 * Math.PI + Math.PI / 2;
+    const lng = center[0] + (r / (111.32 * cosLat)) * Math.cos(angle);
+    const lat = center[1] + (r / 110.54) * Math.sin(angle);
+    vertices.push([lng, lat]);
+  }
+
+  // Subdivide each star edge once (21 points total) so road snapping preserves points
+  const coordinates: [number, number][] = [];
+  for (let i = 0; i < vertices.length; i++) {
+    const curr = vertices[i];
+    const next = vertices[(i + 1) % vertices.length];
+    coordinates.push(curr);
+    coordinates.push([(curr[0] + next[0]) / 2, (curr[1] + next[1]) / 2]);
+  }
+  coordinates.push(vertices[0]);
+
+  return scaleShapeToTargetDistance(center, coordinates, targetDistanceKm);
 }
 
 export function cn(...inputs: ClassValue[]) {

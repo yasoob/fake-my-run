@@ -14,9 +14,21 @@ import durationIcon from "../assets/duration.svg";
 import elevationIcon from "../assets/elevation.svg";
 import paceIcon from "../assets/pace.svg";
 import TermsDialog from "./TermsDialog";
-import { trackEvent } from "../lib/gtag";
+import {
+  SPORT_CONFIGS,
+  formatDistance,
+  formatDuration,
+  formatElevation,
+  formatPaceOrSpeed,
+  type SportType,
+  type UnitSystem,
+} from "../lib/activity";
+import type { ActivityDetails } from "../lib/gpx";
 
 interface RunDetailsPanelProps {
+  sport: SportType;
+  units: UnitSystem;
+  pointCount: number;
   pace: number;
   setPace: (v: number) => void;
   paceVariability: number;
@@ -24,15 +36,13 @@ interface RunDetailsPanelProps {
   distance: number;
   duration: number;
   elevation: number;
-  onDownload: (runDetails: {
-    name: string;
-    date: Date;
-    time: string;
-    description: string;
-  }) => void;
+  onDownload: (runDetails: ActivityDetails) => void;
 }
 
 const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
+  sport,
+  units,
+  pointCount,
   pace,
   setPace,
   paceVariability,
@@ -42,15 +52,19 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
   elevation,
   onDownload,
 }) => {
+  const sportConfig = SPORT_CONFIGS[sport];
+  const isSpeedMetric = sportConfig.metricKind === "speed";
+  const canDownload = pointCount >= 2;
+
   const [date, setDate] = useState<Date>(new Date());
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  const [runName, setRunName] = useState("Morning Run");
+  const [runName, setRunName] = useState(sportConfig.defaultName);
   const [time, setTime] = useState("07:00");
   const [description, setDescription] = useState("");
   const [isTermsOpen, setIsTermsOpen] = useState(false);
 
   const handleDownload = () => {
-    trackEvent("download_gpx", { run_name: runName });
+    if (!canDownload) return;
     onDownload({
       name: runName,
       date,
@@ -63,7 +77,6 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
     <>
       <h2 className="text-xl font-bold">Run Details</h2>
       <div className="bg-gray-100 p-4 rounded">
-        {/* <h3 className="text-md font-medium mb-2">Run Stats</h3> */}
         <div className="grid grid-cols-2 gap-4 text-sm">
           <div className="flex items-center gap-4">
             <img src={distanceIcon} alt="Distance" className="w-9 h-9" />
@@ -71,8 +84,8 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
               Distance
               <br />
               <p className="font-bold text-lg">
-                {(distance / 1000).toFixed(2)} km
-              </p>{" "}
+                {formatDistance(distance, units)}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-4">
@@ -80,12 +93,7 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
             <div>
               Duration
               <br />
-              <p className="font-bold text-lg">
-                {Math.floor(duration / 60)}:
-                {Math.floor(duration % 60)
-                  .toString()
-                  .padStart(2, "0")}
-              </p>
+              <p className="font-bold text-lg">{formatDuration(duration)}</p>
             </div>
           </div>
           <div className="flex items-center gap-4">
@@ -93,29 +101,37 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
             <div>
               Elevation Gain
               <br />
-              <p className="font-bold text-lg">{Math.round(elevation)}m</p>
+              <p className="font-bold text-lg">
+                {formatElevation(elevation, units)}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-4">
             <img src={paceIcon} alt="Pace" className="w-9 h-9" />
             <div>
-              Avg Pace
+              {isSpeedMetric ? "Avg Speed" : "Avg Pace"}
               <br />
-              <p className="font-bold text-lg">{pace.toFixed(2)} min/km</p>
+              <p className="font-bold text-lg">
+                {formatPaceOrSpeed(pace, sport, units)}
+              </p>
             </div>
           </div>
         </div>
       </div>
       <div>
         <div className="flex items-center justify-between mb-2">
-          <label className="block mb-1 font-medium">Pace</label>
-          <p className="text-sm text-right">{pace.toFixed(2)} min/km</p>
+          <label className="block mb-1 font-medium">
+            {isSpeedMetric ? "Speed" : "Pace"}
+          </label>
+          <p className="text-sm text-right">
+            {formatPaceOrSpeed(pace, sport, units)}
+          </p>
         </div>
         <Slider
           value={[pace]}
           onValueChange={(values) => setPace(values[0])}
-          max={10}
-          min={3}
+          max={sportConfig.maxPaceMinPerKm}
+          min={sportConfig.minPaceMinPerKm}
           step={0.1}
           className="w-full"
         />
@@ -138,7 +154,7 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
         <label className="block mb-1 font-medium">Run Name</label>
         <input
           type="text"
-          placeholder="Morning Run"
+          placeholder={sportConfig.defaultName}
           value={runName}
           onChange={(e) => setRunName(e.target.value)}
           className="border px-2 py-1 w-full rounded"
@@ -190,14 +206,22 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
       </div>
       <div>
         <button
-          className="w-full bg-red-500 text-white font-bold py-2 rounded hover:bg-red-600 hover:cursor-pointer"
+          type="button"
+          disabled={!canDownload}
+          className="w-full bg-red-500 text-white font-bold py-2 rounded hover:bg-red-600 hover:cursor-pointer disabled:opacity-50 disabled:hover:bg-red-500 disabled:cursor-not-allowed"
           onClick={handleDownload}
         >
           Download GPX file
         </button>
+        {!canDownload && (
+          <p className="text-xs text-gray-600 text-center mt-2">
+            Click at least 2 points on the map to generate your GPX
+          </p>
+        )}
         <p className="text-xs text-gray-600 text-center mt-2">
           By clicking download you accept our{" "}
           <button
+            type="button"
             onClick={() => setIsTermsOpen(true)}
             className="text-red-500 underline hover:text-red-600 hover:cursor-pointer"
           >

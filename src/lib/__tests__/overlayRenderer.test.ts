@@ -1,0 +1,411 @@
+import { describe, expect, test } from "bun:test";
+import {
+  OVERLAY_ACCENTS,
+  exportOverlayPngBlob,
+  getOverlayDimensions,
+  projectRouteToBox,
+  renderStatsOverlay,
+  type OverlayRenderConfig,
+} from "../overlayRenderer";
+
+interface RecordedCall {
+  method: string;
+  args: unknown[];
+  fillStyle?: unknown;
+  strokeStyle?: unknown;
+  shadowColor?: string;
+}
+
+interface MockCanvasSetup {
+  canvas: HTMLCanvasElement;
+  calls: RecordedCall[];
+  gradientStops: Array<[number, string]>;
+}
+
+function createMockCanvas(): MockCanvasSetup {
+  const calls: RecordedCall[] = [];
+  const gradientStops: Array<[number, string]> = [];
+
+  const ctx = {
+    fillStyle: "" as unknown,
+    strokeStyle: "" as unknown,
+    lineWidth: 1,
+    lineCap: "butt",
+    lineJoin: "miter",
+    font: "",
+    textAlign: "start",
+    textBaseline: "alphabetic",
+    shadowColor: "transparent",
+    shadowBlur: 0,
+    shadowOffsetX: 0,
+    shadowOffsetY: 0,
+    globalAlpha: 1,
+    save() {
+      calls.push({ method: "save", args: [] });
+    },
+    restore() {
+      calls.push({ method: "restore", args: [] });
+    },
+    clearRect(...args: unknown[]) {
+      calls.push({ method: "clearRect", args });
+    },
+    fillRect(...args: unknown[]) {
+      calls.push({ method: "fillRect", args, fillStyle: this.fillStyle });
+    },
+    createLinearGradient(...args: unknown[]) {
+      calls.push({ method: "createLinearGradient", args });
+      return {
+        addColorStop(offset: number, color: string) {
+          gradientStops.push([offset, color]);
+        },
+      };
+    },
+    beginPath() {
+      calls.push({ method: "beginPath", args: [] });
+    },
+    closePath() {
+      calls.push({ method: "closePath", args: [] });
+    },
+    moveTo(...args: unknown[]) {
+      calls.push({ method: "moveTo", args });
+    },
+    lineTo(...args: unknown[]) {
+      calls.push({ method: "lineTo", args });
+    },
+    quadraticCurveTo(...args: unknown[]) {
+      calls.push({ method: "quadraticCurveTo", args });
+    },
+    arc(...args: unknown[]) {
+      calls.push({ method: "arc", args });
+    },
+    stroke() {
+      calls.push({
+        method: "stroke",
+        args: [],
+        strokeStyle: this.strokeStyle,
+        shadowColor: this.shadowColor,
+      });
+    },
+    fill() {
+      calls.push({
+        method: "fill",
+        args: [],
+        fillStyle: this.fillStyle,
+      });
+    },
+    fillText(...args: unknown[]) {
+      calls.push({
+        method: "fillText",
+        args,
+        fillStyle: this.fillStyle,
+        shadowColor: this.shadowColor,
+      });
+    },
+    measureText(text: string) {
+      return { width: text.length * 14 };
+    },
+  };
+
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext(type: string) {
+      return type === "2d" ? ctx : null;
+    },
+    toBlob(callback: (blob: Blob | null) => void, type?: string) {
+      callback(new Blob(["mock-png"], { type: type ?? "image/png" }));
+    },
+  } as unknown as HTMLCanvasElement;
+
+  return { canvas, calls, gradientStops };
+}
+
+function createSampleConfig(
+  overrides: Partial<OverlayRenderConfig> = {}
+): OverlayRenderConfig {
+  return {
+    coords: [
+      [-0.1278, 51.5074],
+      [-0.1228, 51.5114],
+      [-0.1178, 51.5094],
+      [-0.1128, 51.5154],
+    ],
+    title: "Morning Thames Loop",
+    sportLabel: "Run",
+    distanceText: "10.02 km",
+    durationText: "48:15",
+    paceLabel: "Pace",
+    paceText: "4:49 /km",
+    elevationText: "124 m",
+    dateText: "Oct 12, 2026",
+    layout: "sticker",
+    theme: "transparent",
+    accent: OVERLAY_ACCENTS[0].color,
+    showRoute: true,
+    showTitle: true,
+    showElevation: true,
+    showDate: true,
+    ...overrides,
+  };
+}
+
+describe("getOverlayDimensions", () => {
+  test("returns expected canvas dimensions for all three layouts", () => {
+    expect(getOverlayDimensions("sticker")).toEqual({ width: 1080, height: 1080 });
+    expect(getOverlayDimensions("story")).toEqual({ width: 1080, height: 1920 });
+    expect(getOverlayDimensions("square")).toEqual({ width: 1080, height: 1080 });
+  });
+});
+
+describe("projectRouteToBox", () => {
+  test("preserves aspect ratio with cos(lat) scaling at high latitudes (London 51.5°N)", () => {
+    const londonLat = 51.5;
+    const delta = 0.02;
+    const coords: [number, number][] = [
+      [-0.1, londonLat],
+      [-0.1 + delta, londonLat],
+      [-0.1 + delta, londonLat + delta],
+      [-0.1, londonLat + delta],
+    ];
+
+    const box = { x: 100, y: 200, width: 600, height: 600, padding: 20 };
+    const projected = projectRouteToBox(coords, box);
+
+    const xs = projected.map((p) => p.x);
+    const ys = projected.map((p) => p.y);
+    const projectedWidth = Math.max(...xs) - Math.min(...xs);
+    const projectedHeight = Math.max(...ys) - Math.min(...ys);
+    const expectedRatio = Math.cos(((londonLat + delta / 2) * Math.PI) / 180);
+
+    expect(projectedWidth / projectedHeight).toBeCloseTo(expectedRatio, 3);
+    // North (higher latitude) projects above south (smaller canvas y)
+    expect(projected[2].y).toBeLessThan(projected[0].y);
+    // East (higher longitude) projects to the right of west (larger canvas x)
+    expect(projected[1].x).toBeGreaterThan(projected[0].x);
+  });
+
+  test("keeps all projected points within padded box bounds", () => {
+    const coords: [number, number][] = [
+      [-122.45, 37.76],
+      [-122.43, 37.78],
+      [-122.41, 37.77],
+      [-122.39, 37.81],
+    ];
+    const box = { x: 50, y: 120, width: 500, height: 320, padding: 24 };
+    const projected = projectRouteToBox(coords, box);
+
+    expect(projected).toHaveLength(coords.length);
+    for (const point of projected) {
+      expect(Number.isFinite(point.x)).toBe(true);
+      expect(Number.isFinite(point.y)).toBe(true);
+      expect(point.x).toBeGreaterThanOrEqual(box.x + box.padding - 1e-9);
+      expect(point.x).toBeLessThanOrEqual(box.x + box.width - box.padding + 1e-9);
+      expect(point.y).toBeGreaterThanOrEqual(box.y + box.padding - 1e-9);
+      expect(point.y).toBeLessThanOrEqual(box.y + box.height - box.padding + 1e-9);
+    }
+  });
+
+  test("handles empty, single-point, identical, and collinear inputs without NaN or Infinity", () => {
+    const box = { x: 10, y: 20, width: 400, height: 300, padding: 15 };
+
+    expect(projectRouteToBox([], box)).toEqual([]);
+
+    const single = projectRouteToBox([[-0.12, 51.5]], box);
+    expect(single).toEqual([{ x: 210, y: 170 }]);
+
+    const identical = projectRouteToBox(
+      [
+        [-0.12, 51.5],
+        [-0.12, 51.5],
+        [-0.12, 51.5],
+      ],
+      box
+    );
+    expect(identical).toEqual([
+      { x: 210, y: 170 },
+      { x: 210, y: 170 },
+      { x: 210, y: 170 },
+    ]);
+
+    const vertical = projectRouteToBox(
+      [
+        [-0.12, 51.5],
+        [-0.12, 51.52],
+      ],
+      box
+    );
+    for (const p of vertical) {
+      expect(Number.isFinite(p.x)).toBe(true);
+      expect(Number.isFinite(p.y)).toBe(true);
+      expect(p.x).toBeCloseTo(210, 5);
+    }
+
+    const horizontal = projectRouteToBox(
+      [
+        [-0.12, 51.5],
+        [-0.1, 51.5],
+      ],
+      box
+    );
+    for (const p of horizontal) {
+      expect(Number.isFinite(p.x)).toBe(true);
+      expect(Number.isFinite(p.y)).toBe(true);
+      expect(p.y).toBeCloseTo(170, 5);
+    }
+  });
+});
+
+describe("renderStatsOverlay", () => {
+  test("transparent theme clears canvas with clearRect and never calls fillRect", () => {
+    const { canvas, calls } = createMockCanvas();
+    renderStatsOverlay(canvas, createSampleConfig({ theme: "transparent" }));
+
+    expect(canvas.width).toBe(1080);
+    expect(canvas.height).toBe(1080);
+
+    const clearRectCalls = calls.filter((c) => c.method === "clearRect");
+    const fillRectCalls = calls.filter((c) => c.method === "fillRect");
+    expect(clearRectCalls).toHaveLength(1);
+    expect(clearRectCalls[0].args).toEqual([0, 0, 1080, 1080]);
+    expect(fillRectCalls).toHaveLength(0);
+
+    const distanceCall = calls.find(
+      (c) => c.method === "fillText" && c.args[0] === "10.02 km"
+    );
+    expect(distanceCall?.fillStyle).toBe("#FFFFFF");
+    expect(distanceCall?.shadowColor).toBe("rgba(0, 0, 0, 0.45)");
+  });
+
+  test("transparent theme switches to dark ink typography when accent is #111827", () => {
+    const { canvas, calls } = createMockCanvas();
+    renderStatsOverlay(
+      canvas,
+      createSampleConfig({ theme: "transparent", accent: "#111827" })
+    );
+
+    const distanceCall = calls.find(
+      (c) => c.method === "fillText" && c.args[0] === "10.02 km"
+    );
+    expect(distanceCall?.fillStyle).toBe("#111827");
+    expect(distanceCall?.shadowColor).toContain("255, 255, 255");
+  });
+
+  test("dark and light themes render background fill via fillRect and linear gradient", () => {
+    for (const theme of ["dark", "light"] as const) {
+      const { canvas, calls, gradientStops } = createMockCanvas();
+      renderStatsOverlay(canvas, createSampleConfig({ theme, layout: "story" }));
+
+      expect(canvas.width).toBe(1080);
+      expect(canvas.height).toBe(1920);
+
+      const fillRectCalls = calls.filter((c) => c.method === "fillRect");
+      expect(fillRectCalls.length).toBeGreaterThanOrEqual(1);
+      expect(fillRectCalls[0].args).toEqual([0, 0, 1080, 1920]);
+      expect(gradientStops.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  test("draws route path when showRoute is true with >=2 points and skips when false", () => {
+    const withRoute = createMockCanvas();
+    renderStatsOverlay(
+      withRoute.canvas,
+      createSampleConfig({ theme: "transparent", showRoute: true })
+    );
+    expect(withRoute.calls.some((c) => c.method === "moveTo")).toBe(true);
+    expect(withRoute.calls.some((c) => c.method === "lineTo")).toBe(true);
+    expect(withRoute.calls.some((c) => c.method === "stroke")).toBe(true);
+
+    const withoutRoute = createMockCanvas();
+    renderStatsOverlay(
+      withoutRoute.canvas,
+      createSampleConfig({ theme: "transparent", showRoute: false })
+    );
+    expect(withoutRoute.calls.some((c) => c.method === "moveTo")).toBe(false);
+    expect(withoutRoute.calls.some((c) => c.method === "lineTo")).toBe(false);
+    expect(withoutRoute.calls.some((c) => c.method === "stroke")).toBe(false);
+
+    const tooFewPoints = createMockCanvas();
+    renderStatsOverlay(
+      tooFewPoints.canvas,
+      createSampleConfig({
+        theme: "transparent",
+        showRoute: true,
+        coords: [[-0.1278, 51.5074]],
+      })
+    );
+    expect(tooFewPoints.calls.some((c) => c.method === "moveTo")).toBe(false);
+    expect(tooFewPoints.calls.some((c) => c.method === "lineTo")).toBe(false);
+    expect(tooFewPoints.calls.some((c) => c.method === "stroke")).toBe(false);
+  });
+
+  test("renders all enabled stats via fillText and respects optional toggles across layouts", () => {
+    for (const layout of ["sticker", "story", "square"] as const) {
+      const enabled = createMockCanvas();
+      const config = createSampleConfig({
+        layout,
+        showElevation: true,
+        showTitle: true,
+        showDate: true,
+      });
+      renderStatsOverlay(enabled.canvas, config);
+
+      const renderedTexts = enabled.calls
+        .filter((c) => c.method === "fillText")
+        .map((c) => String(c.args[0]));
+
+      expect(renderedTexts).toContain(config.distanceText);
+      expect(renderedTexts).toContain(config.durationText);
+      expect(renderedTexts).toContain(config.paceText);
+      expect(renderedTexts).toContain(config.elevationText);
+      expect(renderedTexts).toContain(config.title);
+      expect(
+        renderedTexts.some((t) => t.includes(config.dateText.toUpperCase()))
+      ).toBe(true);
+
+      const minimal = createMockCanvas();
+      renderStatsOverlay(
+        minimal.canvas,
+        createSampleConfig({
+          layout,
+          showElevation: false,
+          showTitle: false,
+          showDate: false,
+        })
+      );
+
+      const minimalTexts = minimal.calls
+        .filter((c) => c.method === "fillText")
+        .map((c) => String(c.args[0]));
+
+      expect(minimalTexts).toContain(config.distanceText);
+      expect(minimalTexts).toContain(config.durationText);
+      expect(minimalTexts).toContain(config.paceText);
+      expect(minimalTexts).not.toContain(config.elevationText);
+      expect(minimalTexts).not.toContain(config.title);
+      expect(
+        minimalTexts.some((t) => t.includes(config.dateText.toUpperCase()))
+      ).toBe(false);
+    }
+  });
+});
+
+describe("exportOverlayPngBlob", () => {
+  test("resolves with PNG blob from canvas.toBlob", async () => {
+    const { canvas } = createMockCanvas();
+    const blob = await exportOverlayPngBlob(canvas);
+    expect(blob).toBeInstanceOf(Blob);
+    expect(blob.type).toBe("image/png");
+  });
+
+  test("rejects when canvas.toBlob returns null", async () => {
+    const nullCanvas = {
+      toBlob(cb: (blob: Blob | null) => void) {
+        cb(null);
+      },
+    } as unknown as HTMLCanvasElement;
+
+    await expect(exportOverlayPngBlob(nullCanvas)).rejects.toThrow(
+      "Failed to export overlay PNG blob."
+    );
+  });
+});

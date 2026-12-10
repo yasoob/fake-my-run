@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
-import { Download } from "lucide-react";
+import { Download, ImagePlus, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Slider } from "@/components/ui/slider";
 import {
   KM_PER_MILE,
   SPORT_CONFIGS,
@@ -23,6 +24,7 @@ import {
   OVERLAY_ACCENTS,
   exportOverlayPngBlob,
   renderStatsOverlay,
+  type OverlayBackgroundImage,
   type OverlayLayout,
   type OverlayRenderConfig,
   type OverlayTheme,
@@ -47,12 +49,14 @@ const LAYOUT_OPTIONS: { id: OverlayLayout; label: string }[] = [
   { id: "sticker", label: "Sticker" },
   { id: "story", label: "Story 9:16" },
   { id: "square", label: "Square 1:1" },
+  { id: "card", label: "Feed Card" },
 ];
 
 const THEME_OPTIONS: { id: OverlayTheme; label: string }[] = [
   { id: "transparent", label: "Transparent" },
   { id: "dark", label: "Dark" },
   { id: "light", label: "Light" },
+  { id: "photo", label: "Photo" },
 ];
 
 const LIGHT_CHECKERBOARD_STYLE: React.CSSProperties = {
@@ -94,12 +98,91 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
   const [customDistanceInput, setCustomDistanceInput] = useState<string>(() =>
     units === "imperial" ? "3.1" : "5.0"
   );
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const photoUrlRef = useRef<string | null>(null);
+  const photoLoadIdRef = useRef<number>(0);
+  const [photoImage, setPhotoImage] = useState<OverlayBackgroundImage | null>(
+    null
+  );
+  const [photoName, setPhotoName] = useState<string | null>(null);
+  const [photoDim, setPhotoDim] = useState<number>(35);
+  const [photoError, setPhotoError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  const revokePhotoUrl = () => {
+    if (photoUrlRef.current) {
+      URL.revokeObjectURL(photoUrlRef.current);
+      photoUrlRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      photoLoadIdRef.current += 1;
+      revokePhotoUrl();
+    };
+  }, []);
 
   useEffect(() => {
     setCustomDistanceInput(units === "imperial" ? "3.1" : "5.0");
   }, [units]);
+
+  const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    setPhotoError(null);
+    revokePhotoUrl();
+
+    const objectUrl = URL.createObjectURL(file);
+    photoUrlRef.current = objectUrl;
+    const loadId = ++photoLoadIdRef.current;
+
+    const img = new Image();
+    img.onload = () => {
+      if (photoLoadIdRef.current !== loadId) {
+        return;
+      }
+      const width = img.naturalWidth || img.width;
+      const height = img.naturalHeight || img.height;
+      if (width <= 0 || height <= 0) {
+        revokePhotoUrl();
+        setPhotoImage(null);
+        setPhotoName(null);
+        setPhotoError("Could not read image dimensions.");
+        return;
+      }
+      setPhotoImage({ source: img, width, height });
+      setPhotoName(file.name);
+    };
+    img.onerror = () => {
+      if (photoLoadIdRef.current !== loadId) {
+        return;
+      }
+      revokePhotoUrl();
+      setPhotoImage(null);
+      setPhotoName(null);
+      setPhotoError("Failed to decode image. Please choose another photo.");
+    };
+    img.src = objectUrl;
+  };
+
+  const handleRemovePhoto = () => {
+    photoLoadIdRef.current += 1;
+    revokePhotoUrl();
+    setPhotoImage(null);
+    setPhotoName(null);
+    setPhotoError(null);
+  };
+
+  const handleSelectTheme = (nextTheme: OverlayTheme) => {
+    setTheme(nextTheme);
+    if (nextTheme === "photo" && !photoImage) {
+      photoInputRef.current?.click();
+    }
+  };
 
   const effectiveDistanceMeters = useMemo(() => {
     if (hasRouteCoords) return distanceMeters;
@@ -134,6 +217,8 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
       showTitle,
       showElevation,
       showDate,
+      backgroundImage: theme === "photo" ? photoImage : null,
+      photoDim: photoDim / 100,
     };
   }, [
     coords,
@@ -155,6 +240,8 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
     showTitle,
     showElevation,
     showDate,
+    photoImage,
+    photoDim,
   ]);
 
   useEffect(() => {
@@ -188,6 +275,7 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
         accent,
         sport,
         has_route: effectiveShowRoute,
+        has_photo: theme === "photo" && Boolean(photoImage),
       });
     } catch (err) {
       setExportError(
@@ -229,12 +317,21 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
             <p className="text-xs text-gray-500 text-center">
               {theme === "transparent"
                 ? "Checkerboard shows transparent PNG background"
-                : "Solid background preview"}
+                : theme === "photo"
+                  ? "100% local — your photo never leaves your browser"
+                  : "Solid background preview"}
             </p>
           </div>
 
           {/* Studio controls */}
           <div className="space-y-4">
+            <input
+              ref={photoInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handlePhotoSelect}
+              className="hidden"
+            />
             {!hasRouteCoords && (
               <div className="rounded-lg bg-gray-100 border border-gray-200 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-3">
@@ -265,7 +362,7 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
               <span className="block text-sm font-medium text-gray-800 mb-1.5">
                 Layout
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {LAYOUT_OPTIONS.map((option) => {
                   const active = layout === option.id;
                   return (
@@ -290,14 +387,14 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
               <span className="block text-sm font-medium text-gray-800 mb-1.5">
                 Theme
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {THEME_OPTIONS.map((option) => {
                   const active = theme === option.id;
                   return (
                     <button
                       key={option.id}
                       type="button"
-                      onClick={() => setTheme(option.id)}
+                      onClick={() => handleSelectTheme(option.id)}
                       className={`px-2.5 py-1.5 rounded text-xs font-semibold border transition-colors hover:cursor-pointer ${
                         active
                           ? "border-red-500 bg-red-50 text-red-600"
@@ -309,6 +406,67 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
                   );
                 })}
               </div>
+
+              {theme === "photo" && (
+                <div className="mt-2 bg-gray-100 border border-gray-200 rounded-lg p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <ImagePlus className="w-3.5 h-3.5 text-gray-500 shrink-0" />
+                      <span className="text-xs text-gray-700 truncate">
+                        {photoName ?? "No photo selected"}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => photoInputRef.current?.click()}
+                        className="px-2 py-1 rounded text-xs font-semibold border border-gray-300 bg-white text-gray-700 hover:border-red-400 hover:text-red-600 transition-colors hover:cursor-pointer"
+                      >
+                        {photoImage ? "Change" : "Choose photo"}
+                      </button>
+                      {photoImage && (
+                        <button
+                          type="button"
+                          onClick={handleRemovePhoto}
+                          aria-label="Remove photo"
+                          title="Remove photo"
+                          className="p-1 rounded border border-gray-300 bg-white text-gray-500 hover:border-red-400 hover:text-red-600 transition-colors hover:cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {photoImage && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs text-gray-600">
+                        <span>Photo Dim</span>
+                        <span className="font-medium tabular-nums">
+                          {photoDim}%
+                        </span>
+                      </div>
+                      <Slider
+                        value={[photoDim]}
+                        min={0}
+                        max={75}
+                        step={5}
+                        onValueChange={(values) => {
+                          if (typeof values[0] === "number") {
+                            setPhotoDim(values[0]);
+                          }
+                        }}
+                        aria-label="Photo Dim"
+                        className="w-full"
+                      />
+                    </div>
+                  )}
+
+                  {photoError && (
+                    <p className="text-xs text-red-600">{photoError}</p>
+                  )}
+                </div>
+              )}
             </div>
 
             <div>

@@ -1,10 +1,23 @@
-export type OverlayLayout = "sticker" | "story" | "square";
-export type OverlayTheme = "transparent" | "dark" | "light";
+export type OverlayLayout = "sticker" | "story" | "square" | "card";
+export type OverlayTheme = "transparent" | "dark" | "light" | "photo";
 
 export interface OverlayAccentPreset {
   id: string;
   label: string;
   color: string;
+}
+
+export interface OverlayBackgroundImage {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+}
+
+export interface CoverCropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
 }
 
 export const OVERLAY_ACCENTS: OverlayAccentPreset[] = [
@@ -31,6 +44,8 @@ export interface OverlayRenderConfig {
   showTitle: boolean;
   showElevation: boolean;
   showDate: boolean;
+  backgroundImage?: OverlayBackgroundImage | null;
+  photoDim?: number;
 }
 
 export interface CanvasDimensions {
@@ -76,16 +91,61 @@ const FONT_FAMILY =
 const INK_HEX = "#111827";
 const WHITE_HEX = "#ffffff";
 
+const DEFAULT_PHOTO_DIM = 0.35;
+const MAX_PHOTO_DIM = 0.75;
+
 export function getOverlayDimensions(layout: OverlayLayout): CanvasDimensions {
   switch (layout) {
     case "story":
       return { width: 1080, height: 1920 };
+    case "card":
     case "square":
       return { width: 1080, height: 1080 };
     case "sticker":
     default:
       return { width: 1080, height: 1080 };
   }
+}
+
+export function computeCoverCrop(
+  srcWidth: number,
+  srcHeight: number,
+  dstWidth: number,
+  dstHeight: number
+): CoverCropRect {
+  if (
+    !Number.isFinite(srcWidth) ||
+    !Number.isFinite(srcHeight) ||
+    !Number.isFinite(dstWidth) ||
+    !Number.isFinite(dstHeight) ||
+    srcWidth <= 0 ||
+    srcHeight <= 0 ||
+    dstWidth <= 0 ||
+    dstHeight <= 0
+  ) {
+    return { sx: 0, sy: 0, sw: 0, sh: 0 };
+  }
+
+  const srcAspect = srcWidth / srcHeight;
+  const dstAspect = dstWidth / dstHeight;
+
+  if (srcAspect > dstAspect) {
+    const sw = srcHeight * dstAspect;
+    return {
+      sx: (srcWidth - sw) / 2,
+      sy: 0,
+      sw,
+      sh: srcHeight,
+    };
+  }
+
+  const sh = srcWidth / dstAspect;
+  return {
+    sx: 0,
+    sy: (srcHeight - sh) / 2,
+    sw: srcWidth,
+    sh,
+  };
 }
 
 export function projectRouteToBox(
@@ -211,6 +271,25 @@ function resolvePalette(theme: OverlayTheme, accent: string): ThemePalette {
     };
   }
 
+  if (theme === "photo") {
+    const darkAccent = normalizedAccent === INK_HEX;
+    return {
+      primaryText: "#FFFFFF",
+      labelText: "rgba(255, 255, 255, 0.8)",
+      metaText: "rgba(255, 255, 255, 0.9)",
+      dividerColor: "rgba(255, 255, 255, 0.28)",
+      shadowColor: "rgba(0, 0, 0, 0.55)",
+      shadowBlur: 18,
+      shadowOffsetY: 3,
+      routeShadowColor: darkAccent
+        ? "rgba(255, 255, 255, 0.4)"
+        : "rgba(0, 0, 0, 0.5)",
+      routeShadowBlur: darkAccent ? 12 : 14,
+      routeShadowOffsetY: darkAccent ? 0 : 3,
+      markerContrast: "#111827",
+    };
+  }
+
   if (theme === "dark") {
     const darkAccent = normalizedAccent === INK_HEX;
     return {
@@ -275,18 +354,69 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
+function clampPhotoDim(photoDim: number | undefined): number {
+  if (typeof photoDim !== "number" || !Number.isFinite(photoDim)) {
+    return DEFAULT_PHOTO_DIM;
+  }
+  return Math.min(MAX_PHOTO_DIM, Math.max(0, photoDim));
+}
+
 function drawBackground(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  theme: OverlayTheme,
-  accent: string
+  config: OverlayRenderConfig
 ): void {
+  const { theme, accent, layout, backgroundImage } = config;
   if (theme === "transparent") {
     return;
   }
 
   ctx.save();
+  if (theme === "photo") {
+    if (
+      backgroundImage &&
+      Number.isFinite(backgroundImage.width) &&
+      Number.isFinite(backgroundImage.height) &&
+      backgroundImage.width > 0 &&
+      backgroundImage.height > 0
+    ) {
+      const { sx, sy, sw, sh } = computeCoverCrop(
+        backgroundImage.width,
+        backgroundImage.height,
+        width,
+        height
+      );
+      if (sw > 0 && sh > 0 && typeof ctx.drawImage === "function") {
+        ctx.drawImage(backgroundImage.source, sx, sy, sw, sh, 0, 0, width, height);
+      }
+
+      const dim = clampPhotoDim(config.photoDim);
+      ctx.fillStyle = `rgba(0, 0, 0, ${dim})`;
+      ctx.fillRect(0, 0, width, height);
+
+      if (typeof ctx.createLinearGradient === "function") {
+        const vignette = ctx.createLinearGradient(0, height * 0.45, 0, height);
+        vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
+        vignette.addColorStop(1, "rgba(0, 0, 0, 0.42)");
+        ctx.fillStyle = vignette;
+        ctx.fillRect(0, height * 0.45, width, height * 0.55);
+      }
+    } else {
+      if (typeof ctx.createLinearGradient === "function") {
+        const grad = ctx.createLinearGradient(0, 0, 0, height);
+        grad.addColorStop(0, "#1f2937");
+        grad.addColorStop(1, "#0f172a");
+        ctx.fillStyle = grad;
+      } else {
+        ctx.fillStyle = "#1f2937";
+      }
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.restore();
+    return;
+  }
+
   if (theme === "dark") {
     if (typeof ctx.createLinearGradient === "function") {
       const grad = ctx.createLinearGradient(0, 0, 0, height);
@@ -298,41 +428,45 @@ function drawBackground(
     }
     ctx.fillRect(0, 0, width, height);
 
-    const inset = 32;
-    drawRoundedRectPath(
-      ctx,
-      inset,
-      inset,
-      width - inset * 2,
-      height - inset * 2,
-      40
-    );
-    ctx.strokeStyle = hexToRgba(accent, 0.35);
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    if (layout !== "card") {
+      const inset = 32;
+      drawRoundedRectPath(
+        ctx,
+        inset,
+        inset,
+        width - inset * 2,
+        height - inset * 2,
+        40
+      );
+      ctx.strokeStyle = hexToRgba(accent, 0.35);
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
   } else {
     if (typeof ctx.createLinearGradient === "function") {
       const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, "#FFFFFF");
-      grad.addColorStop(1, "#F9FAFB");
+      grad.addColorStop(0, layout === "card" ? "#F3F4F6" : "#FFFFFF");
+      grad.addColorStop(1, layout === "card" ? "#E5E7EB" : "#F9FAFB");
       ctx.fillStyle = grad;
     } else {
-      ctx.fillStyle = "#FFFFFF";
+      ctx.fillStyle = layout === "card" ? "#F3F4F6" : "#FFFFFF";
     }
     ctx.fillRect(0, 0, width, height);
 
-    const inset = 32;
-    drawRoundedRectPath(
-      ctx,
-      inset,
-      inset,
-      width - inset * 2,
-      height - inset * 2,
-      40
-    );
-    ctx.strokeStyle = "#E5E7EB";
-    ctx.lineWidth = 3;
-    ctx.stroke();
+    if (layout !== "card") {
+      const inset = 32;
+      drawRoundedRectPath(
+        ctx,
+        inset,
+        inset,
+        width - inset * 2,
+        height - inset * 2,
+        40
+      );
+      ctx.strokeStyle = "#E5E7EB";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
   }
   ctx.restore();
 }
@@ -485,6 +619,19 @@ function buildKicker(config: OverlayRenderConfig): string {
   return parts.join("  •  ");
 }
 
+function resolveKickerColor(
+  config: OverlayRenderConfig,
+  palette: ThemePalette
+): string {
+  if (
+    config.theme === "transparent" ||
+    (config.theme === "photo" && normalizeHex(config.accent) === INK_HEX)
+  ) {
+    return palette.metaText;
+  }
+  return config.accent;
+}
+
 function renderStickerLayout(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -528,7 +675,7 @@ function renderStickerLayout(
   if (kicker) {
     drawTextLine(ctx, kicker, centerX, cursorY, {
       font: makeFont(700, kickerSize),
-      color: config.theme === "transparent" ? palette.metaText : config.accent,
+      color: resolveKickerColor(config, palette),
       align: "center",
       palette,
       maxWidth: maxTextWidth,
@@ -640,7 +787,7 @@ function renderStoryLayout(
     if (kicker) {
       drawTextLine(ctx, kicker, centerX, cursorY, {
         font: makeFont(700, kickerSize),
-        color: config.theme === "transparent" ? palette.metaText : config.accent,
+        color: resolveKickerColor(config, palette),
         align: "center",
         palette,
         maxWidth: maxTextWidth,
@@ -689,7 +836,7 @@ function renderStoryLayout(
   if (kicker) {
     drawTextLine(ctx, kicker, centerX, cursorY, {
       font: makeFont(700, kickerSize),
-      color: config.theme === "transparent" ? palette.metaText : config.accent,
+      color: resolveKickerColor(config, palette),
       align: "center",
       palette,
       maxWidth: maxTextWidth,
@@ -795,7 +942,7 @@ function renderSquareLayout(
   if (kicker) {
     drawTextLine(ctx, kicker, padX, cursorY, {
       font: makeFont(700, kickerSize),
-      color: config.theme === "transparent" ? palette.metaText : config.accent,
+      color: resolveKickerColor(config, palette),
       align: "left",
       palette,
       maxWidth: contentWidth,
@@ -896,6 +1043,475 @@ function renderSquareLayout(
   }
 }
 
+function drawDecorativeMapBackdrop(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+  gridColor: string,
+  topoColor: string
+): void {
+  ctx.save();
+  drawRoundedRectPath(ctx, x, y, width, height, radius);
+  if (typeof ctx.clip === "function") {
+    ctx.clip();
+  }
+
+  const inset = Math.min(radius, 20);
+  ctx.strokeStyle = gridColor;
+  ctx.lineWidth = 1.5;
+
+  const cols = 6;
+  const rows = 4;
+  for (let i = 1; i < cols; i += 1) {
+    const gx = x + (width * i) / cols;
+    ctx.beginPath();
+    ctx.moveTo(gx, y + inset);
+    ctx.lineTo(gx, y + height - inset);
+    ctx.stroke();
+  }
+  for (let j = 1; j < rows; j += 1) {
+    const gy = y + (height * j) / rows;
+    ctx.beginPath();
+    ctx.moveTo(x + inset, gy);
+    ctx.lineTo(x + width - inset, gy);
+    ctx.stroke();
+  }
+
+  ctx.strokeStyle = topoColor;
+  ctx.lineWidth = 2;
+  const contourOffsets = [0.22, 0.52, 0.78];
+  for (let i = 0; i < contourOffsets.length; i += 1) {
+    const baseY = y + height * contourOffsets[i];
+    const lift = (i % 2 === 0 ? -1 : 1) * height * 0.14;
+    ctx.beginPath();
+    ctx.moveTo(x + inset, baseY);
+    ctx.quadraticCurveTo(
+      x + width * 0.5,
+      baseY + lift,
+      x + width - inset,
+      baseY - lift * 0.45
+    );
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+function renderPhotoFeedCardStrip(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  config: OverlayRenderConfig,
+  palette: ThemePalette
+): void {
+  const margin = 44;
+  const padX = 36;
+  const padY = 30;
+  const hasRoute = config.showRoute && config.coords.length >= 2;
+  const kicker = buildKicker(config);
+  const titleText = config.showTitle ? config.title.trim() : "";
+  const metrics = buildMetrics(config);
+
+  const kickerSize = 20;
+  const titleSize = 38;
+  const labelSize = 18;
+  const valueSize =
+    hasRoute && metrics.length >= 4
+      ? 30
+      : metrics.length >= 4
+        ? 38
+        : hasRoute
+          ? 36
+          : 44;
+
+  const hasHeader = Boolean(kicker || titleText);
+  const stripHeight = hasHeader ? 332 : 256;
+  const stripX = margin;
+  const stripY = height - margin - stripHeight;
+  const stripWidth = width - margin * 2;
+
+  const stripPalette: ThemePalette = {
+    ...palette,
+    primaryText: "#FFFFFF",
+    labelText: "rgba(255, 255, 255, 0.72)",
+    metaText: "rgba(255, 255, 255, 0.86)",
+    dividerColor: "rgba(255, 255, 255, 0.16)",
+    shadowColor: "transparent",
+    shadowBlur: 0,
+    shadowOffsetY: 0,
+  };
+
+  ctx.save();
+  drawRoundedRectPath(ctx, stripX, stripY, stripWidth, stripHeight, 28);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  const routeBoxWidth = hasRoute ? 224 : 0;
+  const routeGap = hasRoute ? 28 : 0;
+  const leftX = stripX + padX;
+  const leftWidth = stripWidth - padX * 2 - routeBoxWidth - routeGap;
+
+  let cursorY = stripY + padY;
+
+  if (kicker) {
+    const dotColor =
+      normalizeHex(config.accent) === INK_HEX ? "#FC4C02" : config.accent;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(leftX + 7, cursorY + kickerSize / 2, 6, 0, Math.PI * 2);
+    ctx.fillStyle = dotColor;
+    ctx.fill();
+    ctx.restore();
+
+    drawTextLine(ctx, kicker, leftX + 22, cursorY, {
+      font: makeFont(700, kickerSize),
+      color: stripPalette.metaText,
+      align: "left",
+      palette: stripPalette,
+      maxWidth: leftWidth - 22,
+    });
+    cursorY += kickerSize + (titleText ? 12 : 0);
+  }
+
+  if (titleText) {
+    drawTextLine(ctx, titleText, leftX, cursorY, {
+      font: makeFont(800, titleSize),
+      color: stripPalette.primaryText,
+      align: "left",
+      palette: stripPalette,
+      maxWidth: leftWidth,
+    });
+    cursorY += titleSize;
+  }
+
+  const statsRowHeight = labelSize + 10 + valueSize;
+  const statsTopY = stripY + stripHeight - padY - statsRowHeight;
+
+  if (hasHeader) {
+    const dividerY = Math.round((cursorY + statsTopY) / 2);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(leftX, dividerY);
+    ctx.lineTo(leftX + leftWidth, dividerY);
+    ctx.strokeStyle = stripPalette.dividerColor;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const colWidth = leftWidth / metrics.length;
+  metrics.forEach((metric, index) => {
+    const cellX = leftX + index * colWidth;
+    drawTextLine(ctx, metric.label, cellX, statsTopY, {
+      font: makeFont(600, labelSize),
+      color: stripPalette.labelText,
+      align: "left",
+      palette: stripPalette,
+      maxWidth: colWidth - 14,
+    });
+    drawTextLine(ctx, metric.value, cellX, statsTopY + labelSize + 10, {
+      font: makeFont(800, valueSize),
+      color: stripPalette.primaryText,
+      align: "left",
+      palette: stripPalette,
+      maxWidth: colWidth - 14,
+    });
+  });
+
+  if (hasRoute) {
+    const routeBoxX = stripX + stripWidth - padX - routeBoxWidth;
+    const routeBoxY = stripY + padY;
+    const routeBoxHeight = stripHeight - padY * 2;
+
+    ctx.save();
+    drawRoundedRectPath(
+      ctx,
+      routeBoxX,
+      routeBoxY,
+      routeBoxWidth,
+      routeBoxHeight,
+      18
+    );
+    ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    drawRouteSilhouette(
+      ctx,
+      config.coords,
+      {
+        x: routeBoxX,
+        y: routeBoxY,
+        width: routeBoxWidth,
+        height: routeBoxHeight,
+        padding: 16,
+      },
+      config.accent,
+      stripPalette,
+      7
+    );
+  }
+}
+
+function renderFeedCardLayout(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  config: OverlayRenderConfig,
+  palette: ThemePalette
+): void {
+  if (config.theme === "photo") {
+    renderPhotoFeedCardStrip(ctx, width, height, config, palette);
+    return;
+  }
+
+  const inset = 48;
+  const cardX = inset;
+  const cardY = inset;
+  const cardW = width - inset * 2;
+  const cardH = height - inset * 2;
+  const cardRadius = 32;
+  const innerPad = 48;
+  const innerX = cardX + innerPad;
+  const innerW = cardW - innerPad * 2;
+
+  const isInkTransparent =
+    config.theme === "transparent" && normalizeHex(config.accent) === INK_HEX;
+
+  const surface =
+    config.theme === "light"
+      ? {
+          cardBg: "#FFFFFF",
+          cardBorder: "#E5E7EB",
+          mapBg: "#F3F4F6",
+          mapBorder: "#E5E7EB",
+          gridColor: "rgba(17, 24, 39, 0.055)",
+          topoColor: "rgba(17, 24, 39, 0.045)",
+        }
+      : config.theme === "dark"
+        ? {
+            cardBg: "#18181B",
+            cardBorder: "rgba(255, 255, 255, 0.12)",
+            mapBg: "#0F172A",
+            mapBorder: "rgba(255, 255, 255, 0.1)",
+            gridColor: "rgba(255, 255, 255, 0.055)",
+            topoColor: "rgba(255, 255, 255, 0.045)",
+          }
+        : isInkTransparent
+          ? {
+              cardBg: "rgba(255, 255, 255, 0.92)",
+              cardBorder: "rgba(17, 24, 39, 0.14)",
+              mapBg: "rgba(17, 24, 39, 0.05)",
+              mapBorder: "rgba(17, 24, 39, 0.1)",
+              gridColor: "rgba(17, 24, 39, 0.06)",
+              topoColor: "rgba(17, 24, 39, 0.045)",
+            }
+          : {
+              cardBg: "rgba(15, 23, 42, 0.82)",
+              cardBorder: "rgba(255, 255, 255, 0.18)",
+              mapBg: "rgba(255, 255, 255, 0.06)",
+              mapBorder: "rgba(255, 255, 255, 0.12)",
+              gridColor: "rgba(255, 255, 255, 0.06)",
+              topoColor: "rgba(255, 255, 255, 0.05)",
+            };
+
+  const cardPalette: ThemePalette = {
+    ...palette,
+    shadowColor: "transparent",
+    shadowBlur: 0,
+    shadowOffsetY: 0,
+  };
+
+  ctx.save();
+  drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
+  ctx.fillStyle = surface.cardBg;
+  ctx.fill();
+  ctx.strokeStyle = surface.cardBorder;
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.restore();
+
+  const hasRoute = config.showRoute && config.coords.length >= 2;
+  const kicker = buildKicker(config);
+  const titleText = config.showTitle ? config.title.trim() : "";
+  const metrics = buildMetrics(config);
+
+  const kickerSize = 22;
+  const titleSize = 46;
+  const labelSize = 20;
+  const valueSize = metrics.length >= 4 ? 42 : 50;
+
+  let cursorY = cardY + innerPad;
+
+  if (kicker) {
+    const dotRadius = 7;
+    const isLightSurface = config.theme === "light" || isInkTransparent;
+    const dotFill =
+      isLightSurface && normalizeHex(config.accent) === WHITE_HEX
+        ? "#111827"
+        : !isLightSurface && normalizeHex(config.accent) === INK_HEX
+          ? "#FC4C02"
+          : config.accent;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(innerX + dotRadius, cursorY + kickerSize / 2, dotRadius, 0, Math.PI * 2);
+    ctx.fillStyle = dotFill;
+    ctx.fill();
+    ctx.restore();
+
+    drawTextLine(ctx, kicker, innerX + dotRadius * 2 + 12, cursorY, {
+      font: makeFont(700, kickerSize),
+      color: cardPalette.metaText,
+      align: "left",
+      palette: cardPalette,
+      maxWidth: innerW - (dotRadius * 2 + 12),
+    });
+    cursorY += kickerSize + (titleText ? 14 : 0);
+  }
+
+  if (titleText) {
+    drawTextLine(ctx, titleText, innerX, cursorY, {
+      font: makeFont(800, titleSize),
+      color: cardPalette.primaryText,
+      align: "left",
+      palette: cardPalette,
+      maxWidth: innerW,
+    });
+    cursorY += titleSize;
+  }
+
+  if (kicker || titleText) {
+    cursorY += 32;
+  }
+
+  const colWidth = innerW / metrics.length;
+  const statsRowHeight = labelSize + 10 + valueSize;
+
+  metrics.forEach((metric, index) => {
+    const cellX = innerX + index * colWidth;
+    if (index > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(cellX - 14, cursorY + 4);
+      ctx.lineTo(cellX - 14, cursorY + statsRowHeight - 4);
+      ctx.strokeStyle = cardPalette.dividerColor;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawTextLine(ctx, metric.label, cellX, cursorY, {
+      font: makeFont(600, labelSize),
+      color: cardPalette.labelText,
+      align: "left",
+      palette: cardPalette,
+      maxWidth: colWidth - 26,
+    });
+    drawTextLine(ctx, metric.value, cellX, cursorY + labelSize + 10, {
+      font: makeFont(800, valueSize),
+      color: cardPalette.primaryText,
+      align: "left",
+      palette: cardPalette,
+      maxWidth: colWidth - 26,
+    });
+  });
+
+  cursorY += statsRowHeight + 36;
+
+  const mapX = innerX;
+  const mapY = cursorY;
+  const mapW = innerW;
+  const mapH = Math.max(240, cardY + cardH - innerPad - mapY);
+  const mapRadius = 22;
+
+  ctx.save();
+  drawRoundedRectPath(ctx, mapX, mapY, mapW, mapH, mapRadius);
+  ctx.fillStyle = surface.mapBg;
+  ctx.fill();
+  ctx.strokeStyle = surface.mapBorder;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+
+  drawDecorativeMapBackdrop(
+    ctx,
+    mapX,
+    mapY,
+    mapW,
+    mapH,
+    mapRadius,
+    surface.gridColor,
+    surface.topoColor
+  );
+
+  if (hasRoute) {
+    drawRouteSilhouette(
+      ctx,
+      config.coords,
+      {
+        x: mapX,
+        y: mapY,
+        width: mapW,
+        height: mapH,
+        padding: 36,
+      },
+      config.accent,
+      cardPalette,
+      Math.max(9, Math.round(width * 0.011))
+    );
+  } else {
+    const centerX = mapX + mapW / 2;
+    const centerY = mapY + mapH / 2;
+    const accentBarW = 64;
+    const accentBarH = 6;
+
+    ctx.save();
+    drawRoundedRectPath(
+      ctx,
+      centerX - accentBarW / 2,
+      centerY - 94,
+      accentBarW,
+      accentBarH,
+      3
+    );
+    ctx.fillStyle = config.accent;
+    ctx.fill();
+    ctx.restore();
+
+    drawTextLine(ctx, config.distanceText, centerX, centerY - 64, {
+      font: makeFont(800, 104),
+      color: cardPalette.primaryText,
+      align: "center",
+      palette: cardPalette,
+      maxWidth: mapW - 64,
+    });
+
+    const subline = [config.sportLabel.trim(), config.paceText.trim()]
+      .filter((part) => part.length > 0)
+      .join("  •  ");
+    if (subline) {
+      drawTextLine(ctx, subline, centerX, centerY + 58, {
+        font: makeFont(600, 28),
+        color: cardPalette.labelText,
+        align: "center",
+        palette: cardPalette,
+        maxWidth: mapW - 64,
+      });
+    }
+  }
+}
+
 export function renderStatsOverlay(
   canvas: HTMLCanvasElement,
   config: OverlayRenderConfig
@@ -912,7 +1528,7 @@ export function renderStatsOverlay(
   ctx.clearRect(0, 0, width, height);
 
   const palette = resolvePalette(config.theme, config.accent);
-  drawBackground(ctx, width, height, config.theme, config.accent);
+  drawBackground(ctx, width, height, config);
 
   switch (config.layout) {
     case "story":
@@ -920,6 +1536,9 @@ export function renderStatsOverlay(
       break;
     case "square":
       renderSquareLayout(ctx, width, height, config, palette);
+      break;
+    case "card":
+      renderFeedCardLayout(ctx, width, height, config, palette);
       break;
     case "sticker":
     default:

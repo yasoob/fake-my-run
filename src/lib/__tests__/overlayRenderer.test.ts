@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   OVERLAY_ACCENTS,
+  computeCoverCrop,
   exportOverlayPngBlob,
   getOverlayDimensions,
   projectRouteToBox,
@@ -51,6 +52,12 @@ function createMockCanvas(): MockCanvasSetup {
     },
     fillRect(...args: unknown[]) {
       calls.push({ method: "fillRect", args, fillStyle: this.fillStyle });
+    },
+    drawImage(...args: unknown[]) {
+      calls.push({ method: "drawImage", args });
+    },
+    clip() {
+      calls.push({ method: "clip", args: [] });
     },
     createLinearGradient(...args: unknown[]) {
       calls.push({ method: "createLinearGradient", args });
@@ -150,10 +157,66 @@ function createSampleConfig(
 }
 
 describe("getOverlayDimensions", () => {
-  test("returns expected canvas dimensions for all three layouts", () => {
+  test("returns expected canvas dimensions for all layouts", () => {
     expect(getOverlayDimensions("sticker")).toEqual({ width: 1080, height: 1080 });
     expect(getOverlayDimensions("story")).toEqual({ width: 1080, height: 1920 });
     expect(getOverlayDimensions("square")).toEqual({ width: 1080, height: 1080 });
+    expect(getOverlayDimensions("card")).toEqual({ width: 1080, height: 1080 });
+  });
+});
+
+describe("computeCoverCrop", () => {
+  test("center-crops landscape photo to square canvas", () => {
+    expect(computeCoverCrop(2000, 1000, 1080, 1080)).toEqual({
+      sx: 500,
+      sy: 0,
+      sw: 1000,
+      sh: 1000,
+    });
+  });
+
+  test("center-crops portrait photo to square canvas", () => {
+    expect(computeCoverCrop(1000, 2000, 1080, 1080)).toEqual({
+      sx: 0,
+      sy: 500,
+      sw: 1000,
+      sh: 1000,
+    });
+  });
+
+  test("center-crops square photo to 9:16 story canvas", () => {
+    const crop = computeCoverCrop(1000, 1000, 1080, 1920);
+    expect(crop.sx).toBeCloseTo(218.75, 5);
+    expect(crop.sy).toBe(0);
+    expect(crop.sw).toBeCloseTo(562.5, 5);
+    expect(crop.sh).toBe(1000);
+  });
+
+  test("returns zero crop safely for invalid or zero dimensions", () => {
+    expect(computeCoverCrop(0, 1000, 1080, 1080)).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 0,
+      sh: 0,
+    });
+    expect(computeCoverCrop(1000, -50, 1080, 1080)).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 0,
+      sh: 0,
+    });
+    expect(computeCoverCrop(1000, 1000, 0, 1080)).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 0,
+      sh: 0,
+    });
+    expect(computeCoverCrop(Number.NaN, 1000, 1080, 1080)).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 0,
+      sh: 0,
+    });
   });
 });
 
@@ -385,6 +448,111 @@ describe("renderStatsOverlay", () => {
       expect(
         minimalTexts.some((t) => t.includes(config.dateText.toUpperCase()))
       ).toBe(false);
+    }
+  });
+
+  test("photo theme draws cover-cropped backgroundImage with clamped scrim and white text", () => {
+    const { canvas, calls } = createMockCanvas();
+    const mockImageSource = { tag: "mock-photo" } as unknown as CanvasImageSource;
+
+    renderStatsOverlay(
+      canvas,
+      createSampleConfig({
+        layout: "story",
+        theme: "photo",
+        accent: "#111827",
+        backgroundImage: { source: mockImageSource, width: 2000, height: 1000 },
+        photoDim: 0.9,
+      })
+    );
+
+    const drawImageCall = calls.find((c) => c.method === "drawImage");
+    expect(drawImageCall).toBeDefined();
+    expect(drawImageCall?.args[0]).toBe(mockImageSource);
+    const expectedCrop = computeCoverCrop(2000, 1000, 1080, 1920);
+    expect(drawImageCall?.args.slice(1)).toEqual([
+      expectedCrop.sx,
+      expectedCrop.sy,
+      expectedCrop.sw,
+      expectedCrop.sh,
+      0,
+      0,
+      1080,
+      1920,
+    ]);
+
+    const scrimCall = calls.find(
+      (c) => c.method === "fillRect" && c.fillStyle === "rgba(0, 0, 0, 0.75)"
+    );
+    expect(scrimCall?.args).toEqual([0, 0, 1080, 1920]);
+
+    const distanceCall = calls.find(
+      (c) => c.method === "fillText" && c.args[0] === "10.02 km"
+    );
+    expect(distanceCall?.fillStyle).toBe("#FFFFFF");
+  });
+
+  test("photo theme falls back to dark slate placeholder gradient without a backgroundImage", () => {
+    const { canvas, calls, gradientStops } = createMockCanvas();
+    renderStatsOverlay(
+      canvas,
+      createSampleConfig({
+        layout: "sticker",
+        theme: "photo",
+        backgroundImage: null,
+      })
+    );
+
+    expect(calls.some((c) => c.method === "drawImage")).toBe(false);
+    expect(calls.some((c) => c.method === "fillRect")).toBe(true);
+    expect(gradientStops).toContainEqual([0, "#1f2937"]);
+    expect(gradientStops).toContainEqual([1, "#0f172a"]);
+  });
+
+  test("feed card layout renders all enabled stats and route silhouette on light and photo themes", () => {
+    const mockImageSource = { tag: "card-photo" } as unknown as CanvasImageSource;
+
+    for (const theme of ["light", "photo"] as const) {
+      const { canvas, calls } = createMockCanvas();
+      const config = createSampleConfig({
+        layout: "card",
+        theme,
+        backgroundImage:
+          theme === "photo"
+            ? { source: mockImageSource, width: 1600, height: 1200 }
+            : null,
+        photoDim: 0.35,
+      });
+      renderStatsOverlay(canvas, config);
+
+      expect(canvas.width).toBe(1080);
+      expect(canvas.height).toBe(1080);
+
+      const renderedTexts = calls
+        .filter((c) => c.method === "fillText")
+        .map((c) => String(c.args[0]));
+
+      expect(renderedTexts).toContain(config.distanceText);
+      expect(renderedTexts).toContain(config.durationText);
+      expect(renderedTexts).toContain(config.paceText);
+      expect(renderedTexts).toContain(config.elevationText);
+      expect(renderedTexts).toContain(config.title);
+      expect(
+        renderedTexts.some((t) => t.includes(config.dateText.toUpperCase()))
+      ).toBe(true);
+      expect(calls.some((c) => c.method === "moveTo")).toBe(true);
+      expect(calls.some((c) => c.method === "lineTo")).toBe(true);
+      expect(calls.some((c) => c.method === "stroke")).toBe(true);
+
+      if (theme === "photo") {
+        expect(calls.some((c) => c.method === "drawImage")).toBe(true);
+        expect(
+          calls.some(
+            (c) =>
+              c.method === "fill" && c.fillStyle === "rgba(15, 23, 42, 0.78)"
+          )
+        ).toBe(true);
+      }
     }
   });
 });

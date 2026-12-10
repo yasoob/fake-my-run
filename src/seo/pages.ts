@@ -7,7 +7,12 @@ export type SeoPageId =
   | "locale-pt"
   | "locale-es"
   | "locale-fr"
-  | "locale-de";
+  | "locale-de"
+  | "locale-it"
+  | "locale-pl"
+  | "locale-nl"
+  | "locale-th"
+  | "locale-tr";
 
 export interface SeoFaqItem {
   question: string;
@@ -173,14 +178,14 @@ export const SEO_PAGES: SeoPageConfig[] = [
     title:
       "Fake My Run Gratis — Buat Rute Lari GPX, FIT & Overlay Strava PNG",
     description:
-      "Gratis 100%, tanpa login dan tanpa batas. Gambar rute lari, sepeda, jalan, atau mendaki di peta, atur pace dan elevasi realistis, lalu unduh file GPX, FIT, atau stiker overlay Strava PNG transparan.",
+      "Gratis 100%, tanpa login dan tanpa batas. Buat rute lari, sepeda, jalan, atau mendaki di peta, atur pace dan elevasi realistis, lalu unduh file GPX, FIT, atau stiker overlay Strava PNG transparan.",
     keywords:
-      "fake strava gratis, buat rute lari gpx, strava palsu, overlay strava png, generator gpx strava, edit file gpx",
-    h1: "Fake My Run — Generator Rute GPX & Overlay Strava Gratis",
+      "buat rute lari, buat rute lari gpx, fake strava gratis, strava palsu, overlay strava png, generator gpx strava, edit file gpx",
+    h1: "Fake My Run — Buat Rute Lari GPX & Overlay Strava Gratis",
     subtitle:
-      "Gambar rute lari, gowes, jalan kaki, atau hiking di peta asli, sesuaikan pace, detak jantung, dan elevasi, lalu ekspor ke file GPX, Garmin FIT, atau PNG overlay transparan untuk Instagram Story.",
+      "Buat rute lari, gowes, jalan kaki, atau hiking di peta asli, sesuaikan pace, detak jantung, dan elevasi, lalu ekspor ke file GPX, Garmin FIT, atau PNG overlay transparan untuk Instagram Story.",
     priority: "0.8",
-    guideHeading: "Cara Membuat Rute Lari GPX & Overlay Strava dalam 3 Langkah",
+    guideHeading: "Cara Buat Rute Lari GPX & Overlay Strava dalam 3 Langkah",
     guideIntro:
       "Semua proses berjalan langsung di browser Anda — gratis sepenuhnya tanpa daftar akun dan tanpa watermark.",
     guideSteps: [
@@ -527,6 +532,311 @@ export const SEO_PAGES: SeoPageConfig[] = [
         question: "Werden Radfahren und das Bearbeiten bestehender GPX-Dateien unterstützt?",
         answer:
           "Ja. Im Ride-Modus erhältst du Rad-Routing, km/h-Geschwindigkeit und RPM-Trittfrequenz; über Import GPX kannst du bestehende .gpx-Dateien anpassen und auch als FIT exportieren.",
+      },
+    ],
+  },
+  {
+    id: "locale-it",
+    slug: "it",
+    lang: "it",
+    langLabel: "Italiano",
+    hreflangGroup: "home-i18n",
+    title:
+      "Fake My Run Gratis — Fake Strava, Generatore GPX, FIT & Overlay PNG",
+    description:
+      "100% gratis, senza registrazione e senza limiti. Disegna un percorso corsa, bici, camminata o trekking sulla mappa, regola ritmo, dislivello e sensori ed esporta file GPX, FIT o overlay Strava PNG trasparenti.",
+    keywords:
+      "fake strava, generatore gpx gratis, percorso corsa strava, overlay strava png, creare file gpx corsa, modifica file gpx",
+    h1: "Fake My Run — Generatore GPX Gratis, FIT & Overlay Strava PNG",
+    subtitle:
+      "Traccia percorsi di corsa, ciclismo, camminata o trekking su strade reali, regola passo, battito cardiaco e dislivello ed esporta file GPX, Garmin FIT o adesivi PNG trasparenti per le Storie.",
+    priority: "0.8",
+    guideHeading: "Come Creare un Percorso Corsa GPX Realistico in 3 Passaggi",
+    guideIntro:
+      "Tutto funziona direttamente nel browser, completamente gratis, senza account e senza filigrane.",
+    guideSteps: [
+      {
+        title: "1. Disegna il Percorso o Scegli una Forma",
+        body: "Cerca qualsiasi città o parco sulla mappa, clicca i punti a mano oppure usa i modelli Cerchio, Cuore o Stella. Premi Align Path to Road per adattare il tracciato a strade e sentieri reali.",
+      },
+      {
+        title: "2. Imposta Ritmo, Data e Sensori",
+        body: "Scegli Run, Ride, Walk o Hike, imposta passo (min/km) o velocità (km/h), data e orario di partenza, poi apri Realism & Sensors per regolare variabilità del passo, frequenza cardiaca e cadenza.",
+      },
+      {
+        title: "3. Scarica GPX, Garmin FIT o Overlay PNG",
+        body: "Esporta un file .gpx o .fit pronto per Strava e Garmin Connect, oppure apri Stats Overlay PNG per salvare un adesivo trasparente per Instagram Stories, Reels o CapCut.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Fake My Run è davvero gratuito?",
+        answer:
+          "Sì, è 100% gratuito, senza iscrizione, senza abbonamenti e senza limiti di download per file GPX, FIT e overlay Strava PNG.",
+      },
+      {
+        question: "Come si carica un file GPX o FIT su Strava?",
+        answer:
+          'Accedi a strava.com dal browser, clicca sull\'icona "+" in alto a destra, seleziona "Carica attività", apri la scheda "File" e scegli il file .gpx o .fit appena scaricato.',
+      },
+      {
+        question: "Il percorso segue strade reali e dislivello effettivo?",
+        answer:
+          'Sì. Con "Align Path to Road" il percorso si aggancia alle strade e piste ciclabili reali, calcola il profilo altimetrico del terreno e adatta il passo in salita e in discesa.',
+      },
+      {
+        question: "Posso creare un overlay Strava PNG trasparente per Instagram?",
+        answer:
+          "Sì. Apri Stats Overlay PNG per generare uno Sticker trasparente, una Storia 9:16 o un formato Quadrato 1:1 con distanza, ritmo, tempo, dislivello e traccia opzionale del percorso.",
+      },
+      {
+        question: "Supporta il ciclismo e la modifica di un file GPX esistente?",
+        answer:
+          "Sì. Seleziona la modalità Ride per percorsi in bici con velocità in km/h e cadenza in RPM, oppure clicca Import GPX per modificare passo, data e dettagli di un file .gpx già pronto.",
+      },
+    ],
+  },
+  {
+    id: "locale-pl",
+    slug: "pl",
+    lang: "pl",
+    langLabel: "Polski",
+    hreflangGroup: "home-i18n",
+    title:
+      "Fake My Run Za Darmo — Fake Strava, Generator GPX, FIT i Nakładka PNG",
+    description:
+      "W 100% za darmo, bez rejestracji i bez limitów. Narysuj trasę biegu, roweru, spaceru lub wędrówki na mapie, ustaw tempo, przewyższenie i czujniki, a potem pobierz GPX, FIT lub przezroczystą nakładkę Strava PNG.",
+    keywords:
+      "fake strava, generator gpx za darmo, fałszywy bieg strava, nakładka strava png, tworzenie pliku gpx, edycja gpx",
+    h1: "Fake My Run — Darmowy Generator GPX, FIT i Nakładka Strava PNG",
+    subtitle:
+      "Rysuj trasy biegu, jazdy na rowerze, spaceru lub wędrówki po prawdziwych drogach, dopasuj tempo, tętno i wysokość oraz eksportuj pliki GPX, Garmin FIT i przezroczyste nakładki PNG.",
+    priority: "0.8",
+    guideHeading: "Jak Stworzyć Realistyczny Bieg GPX w 3 Krokach",
+    guideIntro:
+      "Wszystko działa lokalnie w przeglądarce — bez zakładania konta, bez opłat i bez znaku wodnego.",
+    guideSteps: [
+      {
+        title: "1. Narysuj Trasę lub Wybierz Kształt",
+        body: "Wyszukaj dowolne miasto lub park, kliknij punkty ręcznie albo wybierz szablon Koła, Serca lub Gwiazdy. Kliknij Align Path to Road, aby dopasować trasę do prawdziwych ulic i ścieżek.",
+      },
+      {
+        title: "2. Ustaw Tempo, Datę i Czujniki",
+        body: "Wybierz Run, Ride, Walk lub Hike, ustaw docelowe tempo lub prędkość, datę oraz godzinę startu, a w sekcji Realism & Sensors dostosuj zmienność tempa, tętno, kadencję i dryf GPS.",
+      },
+      {
+        title: "3. Pobierz GPX, Garmin FIT lub Nakładkę PNG",
+        body: "Pobierz gotowy plik .gpx lub .fit do wgrania na Strava i Garmin Connect, albo otwórz Stats Overlay PNG, aby zapisać przezroczystą nakładkę ze statystykami na Instagram Stories i CapCut.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Czy Fake My Run jest całkowicie za darmo?",
+        answer:
+          "Tak, narzędzie jest w 100% darmowe — nie wymaga rejestracji, subskrypcji ani tokenów i nie ma limitu pobrań plików GPX, FIT ani nakładek PNG.",
+      },
+      {
+        question: "Jak wgrać plik GPX lub FIT na Stravę?",
+        answer:
+          'Zaloguj się na strava.com w przeglądarce, kliknij ikonę "+" w prawym górnym rogu, wybierz "Prześlij aktywność" (Upload Activity), przejdź do zakładki "Plik" i wybierz pobrany plik .gpx lub .fit.',
+      },
+      {
+        question: "Czy trasa dopasowuje się do prawdziwych dróg i przewyższeń?",
+        answer:
+          'Tak. Funkcja "Align Path to Road" przyciąga trasę do rzeczywistych ulic i ścieżek, pobiera realne dane wysokościowe terenu i naturalnie zmienia tempo na podbiegach oraz zbiegach.',
+      },
+      {
+        question: "Czy mogę wygenerować przezroczystą nakładkę Strava PNG na Stories?",
+        answer:
+          "Tak. Otwórz Stats Overlay PNG, aby pobrać przezroczystą naklejkę, grafikę Story 9:16 lub kwadrat 1:1 z dystansem, tempem, czasem, przewyższeniem i opcjonalnym śladem trasy.",
+      },
+      {
+        question: "Czy działa dla roweru i edycji istniejącego pliku GPX?",
+        answer:
+          "Tak. Przełącz dyscyplinę na Ride dla jazdy na rowerze z prędkością w km/h i kadencją RPM, lub kliknij Import GPX, aby zmodyfikować tempo, datę i zapisać plik jako GPX albo Garmin FIT.",
+      },
+    ],
+  },
+  {
+    id: "locale-nl",
+    slug: "nl",
+    lang: "nl",
+    langLabel: "Nederlands",
+    hreflangGroup: "home-i18n",
+    title:
+      "Fake My Run Gratis — Nep Strava, GPX Route Maken, FIT & Overlay PNG",
+    description:
+      "100% gratis, zonder account en zonder limieten. Teken een hardloop-, fiets-, wandel- of hikeroute op de kaart, stel tempo, hoogtemeters en sensoren in en download GPX, FIT of een transparante Strava overlay PNG.",
+    keywords:
+      "nep strava, gpx route maken gratis, fake run strava, strava overlay png, gpx bestand maken, gpx bewerken",
+    h1: "Fake My Run — Gratis GPX Route Maken, FIT & Strava Overlay PNG",
+    subtitle:
+      "Teken hardloop-, fiets-, wandel- of hikeroutes op echte wegen, pas tempo, hartslag en hoogtemeters aan en exporteer GPX, Garmin FIT of een transparante PNG-overlay voor Instagram Stories.",
+    priority: "0.8",
+    guideHeading: "In 3 Stappen een Realistische GPX-Route Maken",
+    guideIntro:
+      "Alles werkt direct in je browser — volledig gratis, zonder inloggen en zonder watermerk.",
+    guideSteps: [
+      {
+        title: "1. Teken je Route of Kies een Vorm",
+        body: "Zoek elke stad of elk park op de kaart, klik handmatig punten aan of kies een Cirkel-, Hart- of Stersjabloon. Klik op Align Path to Road om je route precies op echte straten en paden te laten aansluiten.",
+      },
+      {
+        title: "2. Stel Tempo, Datum en Sensoren in",
+        body: "Kies Run, Ride, Walk of Hike, bepaal je tempo of snelheid, datum en starttijd, en open Realism & Sensors voor tempovariatie, hartslag, cadans, GPS-drift en hoogtegecorrigeerd tempo.",
+      },
+      {
+        title: "3. Download GPX, Garmin FIT of Overlay PNG",
+        body: "Download een .gpx- of .fit-bestand voor Strava en Garmin Connect, of open Stats Overlay PNG om een transparante sticker te maken voor Instagram Stories, TikTok of CapCut.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Is Fake My Run echt gratis?",
+        answer:
+          "Ja, helemaal gratis. Je hebt geen account of abonnement nodig en kunt onbeperkt GPX-, FIT- en transparante PNG-bestanden downloaden.",
+      },
+      {
+        question: "Hoe upload ik een GPX- of FIT-bestand naar Strava?",
+        answer:
+          'Log in op strava.com via je browser, klik rechtsboven op het "+"-icoon, kies "Activiteit uploaden", open het tabblad "Bestand" en selecteer je gedownloade .gpx- of .fit-bestand.',
+      },
+      {
+        question: "Volgt de route echte wegen en hoogtemeters?",
+        answer:
+          'Ja. Met "Align Path to Road" wordt je getekende lijn automatisch uitgelijnd op echte straten en fietspaden, inclusief echte terrein-hoogtedata en natuurlijke tempovariatie.',
+      },
+      {
+        question: "Kan ik een transparante Strava overlay PNG maken voor Stories?",
+        answer:
+          "Ja. Open Stats Overlay PNG om een transparante Sticker, 9:16 Story of 1:1 vierkante afbeelding te downloaden met afstand, tempo of snelheid, tijd, hoogtemeters en optionele routelijn.",
+      },
+      {
+        question: "Ondersteunt het fietsen en het bewerken van een bestaand GPX-bestand?",
+        answer:
+          "Ja. Kies de Ride-modus voor fietsroutes met km/u en cadans in RPM, of klik op Import GPX om een bestaand .gpx-bestand aan te passen en opnieuw op te slaan als GPX of Garmin FIT.",
+      },
+    ],
+  },
+  {
+    id: "locale-th",
+    slug: "th",
+    lang: "th",
+    langLabel: "ไทย",
+    hreflangGroup: "home-i18n",
+    title:
+      "Fake My Run ฟรี — สร้างไฟล์ GPX วิ่ง, ทำเส้นทางวิ่ง Strava, FIT & PNG",
+    description:
+      "ฟรี 100% ไม่ต้องสมัครสมาชิกและไม่จำกัดจำนวน วาดเส้นทางวิ่ง ปั่นจักรยาน เดิน หรือเดินป่าบนแผนที่จริง ปรับเพซ ความสูง และชีพจร แล้วดาวน์โหลดไฟล์ GPX, FIT หรือสติกเกอร์ Strava Overlay PNG พื้นหลังโปร่งใส",
+    keywords:
+      "fake strava ฟรี, สร้างไฟล์ gpx วิ่ง, ทำเส้นทางวิ่ง strava, strava overlay png, แก้ไขไฟล์ gpx, สร้างไฟล์ fit garmin",
+    h1: "Fake My Run — สร้างไฟล์ GPX วิ่ง, FIT & Strava Overlay PNG ฟรี",
+    subtitle:
+      "วาดเส้นทางวิ่ง ปั่นจักรยาน เดิน หรือเดินป่าบนถนนจริง ปรับเพซ อัตราการเต้นหัวใจ และความสูงสะสม แล้วส่งออกเป็นไฟล์ GPX, Garmin FIT หรือภาพ Strava Overlay PNG พื้นหลังโปร่งใส",
+    priority: "0.8",
+    guideHeading: "วิธีทำเส้นทางวิ่ง GPX ที่สมจริงใน 3 ขั้นตอน",
+    guideIntro:
+      "ทำงานทั้งหมดบนเบราว์เซอร์ของคุณ ฟรี 100% ไม่ต้องล็อกอิน และไม่มีลายน้ำ",
+    guideSteps: [
+      {
+        title: "1. วาดเส้นทางหรือเลือกเทมเพลตรูปทรง",
+        body: "ค้นหาเมืองหรือสวนสาธารณะที่ต้องการ คลิกจุดบนแผนที่เอง หรือเลือกรูปวงกลม หัวใจ หรือดาว จากนั้นกด Align Path to Road เพื่อให้เส้นทางแนบไปกับถนนและทางวิ่งจริง",
+      },
+      {
+        title: "2. ปรับเพซ วันเวลา และข้อมูลเซนเซอร์",
+        body: "เลือกชนิดกีฬา (Run, Ride, Walk, Hike) ตั้งค่าเพซหรือความเร็ว วันที่และเวลาเริ่มต้น แล้วเปิด Realism & Sensors เพื่อปรับความผันผวนของเพซ ชีพจร (HR) รอบขา (Cadence) และ GPS Drift",
+      },
+      {
+        title: "3. ดาวน์โหลด GPX, Garmin FIT หรือ Overlay PNG",
+        body: "ดาวน์โหลดไฟล์ .gpx หรือ .fit เพื่ออัปโหลดขึ้น Strava และ Garmin Connect หรือเปิด Stats Overlay PNG เพื่อสร้างสติกเกอร์สถิติพื้นหลังโปร่งใสสำหรับลง Instagram Story และ CapCut",
+      },
+    ],
+    faqs: [
+      {
+        question: "Fake My Run ใช้งานฟรีจริงหรือไม่?",
+        answer:
+          "ฟรี 100% ไม่ต้องสมัครสมาชิก ไม่ต้องเสียค่ารายเดือน และสามารถดาวน์โหลดไฟล์ GPX, FIT และภาพ Overlay PNG ได้ไม่จำกัดครั้ง",
+      },
+      {
+        question: "อัปโหลดไฟล์ GPX หรือ FIT ขึ้น Strava อย่างไร?",
+        answer:
+          'เข้าเว็บไซต์ strava.com ผ่านเบราว์เซอร์ กดเครื่องหมาย "+" มุมขวาบน เลือก "Upload Activity" ไปที่แท็บ "File" แล้วเลือกไฟล์ .gpx หรือ .fit ที่ดาวน์โหลดไว้',
+      },
+      {
+        question: "เส้นทางจะตรงตามถนนจริงและมีความสูงจริงไหม?",
+        answer:
+          'ใช่ เมื่อกด "Align Path to Road" ระบบจะดึงเส้นทางให้ตรงกับถนนและทางเดินจริง พร้อมคำนวณความสูงจากภูมิประเทศจริงและปรับเพซขึ้นลงตามความชันอย่างเป็นธรรมชาติ',
+      },
+      {
+        question: "สร้างภาพ Strava Overlay PNG พื้นหลังโปร่งใสได้ไหม?",
+        answer:
+          "ได้ กด Stats Overlay PNG เพื่อสร้างสติกเกอร์พื้นหลังโปร่งใสขนาด Sticker, Story 9:16 หรือสี่เหลี่ยม 1:1 แสดงระยะทาง เพซ เวลา ความสูง และเส้นทางวิ่งโดยไม่มีลายน้ำ",
+      },
+      {
+        question: "รองรับการปั่นจักรยานและแก้ไขไฟล์ GPX ที่มีอยู่แล้วไหม?",
+        answer:
+          "รองรับ สามารถสลับเป็นโหมด Ride สำหรับปั่นจักรยาน (ความเร็ว km/h และรอบปั่น RPM) หรือกด Import GPX เพื่อนำเข้าไฟล์ .gpx เดิมมาปรับเพซ วันเวลา และส่งออกเป็น GPX หรือ FIT ได้ทันที",
+      },
+    ],
+  },
+  {
+    id: "locale-tr",
+    slug: "tr",
+    lang: "tr",
+    langLabel: "Türkçe",
+    hreflangGroup: "home-i18n",
+    title:
+      "Fake My Run Ücretsiz — Sahte Strava, GPX Rota Oluşturucu, FIT & PNG",
+    description:
+      "Tamamen ücretsiz, üyeliksiz ve sınırsız. Haritada koşu, bisiklet, yürüyüş veya doğa yürüyüşü rotası çizin, tempo, irtifa ve sensör verilerini ayarlayın; GPX, FIT veya şeffaf Strava overlay PNG indirin.",
+    keywords:
+      "sahte strava, ücretsiz gpx rota oluşturucu, fake koşu strava, strava overlay png, gpx dosyası oluşturma, gpx düzenleme",
+    h1: "Fake My Run — Ücretsiz GPX Rota Oluşturucu, FIT & Strava Overlay PNG",
+    subtitle:
+      "Gerçek yollar üzerinde koşu, bisiklet, yürüyüş veya doğa yürüyüşü rotaları çizin, tempo, nabız ve irtifa ayarlarını düzenleyin; GPX, Garmin FIT veya şeffaf PNG katmanı olarak indirin.",
+    priority: "0.8",
+    guideHeading: "3 Adımda Gerçekçi GPX Koşu Rotası Oluşturma",
+    guideIntro:
+      "Her şey doğrudan tarayıcınızda çalışır — üyelik yok, limit yok ve filigran yok.",
+    guideSteps: [
+      {
+        title: "1. Rota Çizin veya Şekil Şablonu Seçin",
+        body: "İstediğiniz şehir veya parkı arayın, haritada noktaları elle işaretleyin ya da Daire, Kalp veya Yıldız şablonlarını kullanın. Align Path to Road ile rotayı gerçek cadde ve patikalara oturtun.",
+      },
+      {
+        title: "2. Tempo, Tarih ve Sensörleri Ayarlayın",
+        body: "Run, Ride, Walk veya Hike modunu seçin; hedef tempo veya hız, tarih ve başlangıç saatini belirleyin. Realism & Sensors bölümünden tempo değişkenliği, kalp atış hızı, kadans ve GPS sapmasını özelleştirin.",
+      },
+      {
+        title: "3. GPX, Garmin FIT veya Overlay PNG İndirin",
+        body: "Strava ve Garmin Connect için hazır .gpx veya .fit dosyasını indirin ya da Instagram Hikayeleri ve CapCut videoları için Stats Overlay PNG ile şeffaf istatistik çıkartması oluşturun.",
+      },
+    ],
+    faqs: [
+      {
+        question: "Fake My Run gerçekten ücretsiz mi?",
+        answer:
+          "Evet, %100 ücretsizdir. Hesap açmadan, abonelik olmadan sınırsız sayıda GPX, FIT ve şeffaf Strava overlay PNG dosyası oluşturabilirsiniz.",
+      },
+      {
+        question: "GPX veya FIT dosyasını Strava'ya nasıl yüklerim?",
+        answer:
+          'Tarayıcıdan strava.com hesabınıza girin, sağ üstteki "+" simgesine tıklayıp "Upload Activity" seçin, "File" sekmesine geçin ve indirdiğiniz .gpx veya .fit dosyasını yükleyin.',
+      },
+      {
+        question: "Rota gerçek yolları ve yükselti verilerini takip ediyor mu?",
+        answer:
+          'Evet. "Align Path to Road" özelliği rotanızı gerçek sokaklara ve parkurlara hizalar, gerçek arazi yükseklik verilerini çeker ve yokuşlarda tempoyu doğal biçimde uyarlar.',
+      },
+      {
+        question: "Instagram Hikayeleri için şeffaf Strava overlay PNG yapabilir miyim?",
+        answer:
+          "Evet. Stats Overlay PNG aracını açarak mesafe, tempo veya hız, süre, irtifa kazanımı ve isteğe bağlı rota çizgisi içeren filigransız Sticker, 9:16 Hikaye veya 1:1 Kare PNG indirebilirsiniz.",
+      },
+      {
+        question: "Bisiklet sürüşü ve mevcut GPX dosyalarını düzenleme destekleniyor mu?",
+        answer:
+          "Evet. Bisiklet için km/sa hız ve RPM kadans sunan Ride moduna geçebilir veya Import GPX ile mevcut bir .gpx dosyasını yükleyip tempo, tarih ve aktivite bilgilerini düzenleyerek GPX ya da FIT olarak dışa aktarabilirsiniz.",
       },
     ],
   },

@@ -19,12 +19,12 @@ import {
 } from "../prerenderHtml";
 
 describe("SEO_PAGES registry", () => {
-  test("contains 7 localized routes with unique metadata", () => {
-    expect(SEO_PAGES).toHaveLength(7);
+  test("contains 12 localized routes with unique metadata", () => {
+    expect(SEO_PAGES).toHaveLength(12);
     expect(HOME_PAGE).toBe(SEO_PAGES[0]);
     expect(HOME_PAGE.slug).toBe("");
     expect(HOME_PAGE.faqs).toHaveLength(18);
-    expect(LOCALE_PAGES).toHaveLength(6);
+    expect(LOCALE_PAGES).toHaveLength(11);
 
     const ids = new Set(SEO_PAGES.map((p) => p.id));
     const slugs = new Set(SEO_PAGES.map((p) => p.slug));
@@ -32,11 +32,11 @@ describe("SEO_PAGES registry", () => {
     const descriptions = new Set(SEO_PAGES.map((p) => p.description));
     const h1s = new Set(SEO_PAGES.map((p) => p.h1));
 
-    expect(ids.size).toBe(7);
-    expect(slugs.size).toBe(7);
-    expect(titles.size).toBe(7);
-    expect(descriptions.size).toBe(7);
-    expect(h1s.size).toBe(7);
+    expect(ids.size).toBe(12);
+    expect(slugs.size).toBe(12);
+    expect(titles.size).toBe(12);
+    expect(descriptions.size).toBe(12);
+    expect(h1s.size).toBe(12);
 
     for (const page of SEO_PAGES) {
       expect(page.guideSteps.length).toBeGreaterThanOrEqual(3);
@@ -52,11 +52,24 @@ describe("SEO_PAGES registry", () => {
     }
   });
 
-  test("enforces bidirectional hreflang reciprocity for all 7 locales and x-default", () => {
-    const expectedLangs = ["en", "id", "vi", "pt", "es", "fr", "de"];
+  test("enforces bidirectional hreflang reciprocity for all 12 locales and x-default", () => {
+    const expectedLangs = [
+      "en",
+      "id",
+      "vi",
+      "pt",
+      "es",
+      "fr",
+      "de",
+      "it",
+      "pl",
+      "nl",
+      "th",
+      "tr",
+    ];
     for (const page of SEO_PAGES) {
       const links = getHreflangLinks(page);
-      expect(links).toHaveLength(8);
+      expect(links).toHaveLength(13);
       expect(links.map((l) => l.hreflang)).toEqual([
         ...expectedLangs,
         "x-default",
@@ -83,6 +96,11 @@ describe("SEO_PAGES registry", () => {
     expect(resolveSeoPage("/id").id).toBe("locale-id");
     expect(resolveSeoPage("/vi/index.html").id).toBe("locale-vi");
     expect(resolveSeoPage("/de.html").id).toBe("locale-de");
+    expect(resolveSeoPage("/it/").id).toBe("locale-it");
+    expect(resolveSeoPage("/pl").id).toBe("locale-pl");
+    expect(resolveSeoPage("/nl/").id).toBe("locale-nl");
+    expect(resolveSeoPage("/th").id).toBe("locale-th");
+    expect(resolveSeoPage("/tr/index.html").id).toBe("locale-tr");
     expect(resolveSeoPage("/does-not-exist/").id).toBe("home");
 
     expect(getPagePath(HOME_PAGE)).toBe("/");
@@ -90,6 +108,9 @@ describe("SEO_PAGES registry", () => {
     const idPage = resolveSeoPage("/id");
     expect(getPagePath(idPage)).toBe("/id/");
     expect(getCanonicalUrl(idPage)).toBe(`${SITE_ORIGIN}/id/`);
+    const thPage = resolveSeoPage("/th");
+    expect(getPagePath(thPage)).toBe("/th/");
+    expect(getCanonicalUrl(thPage)).toBe(`${SITE_ORIGIN}/th/`);
   });
 });
 
@@ -99,7 +120,7 @@ describe("prerenderHtml", () => {
     "utf8"
   );
 
-  test("injects unique metadata, valid JSON-LD, static root HTML, and hreflang for all 7 pages", () => {
+  test("injects unique metadata, valid JSON-LD, static root HTML, and hreflang for all 12 pages", () => {
     const renderedTitles = new Set<string>();
 
     for (const page of SEO_PAGES) {
@@ -177,7 +198,7 @@ describe("prerenderHtml", () => {
     ).toThrow();
   });
 
-  test("generateSitemapXml emits all 7 localized routes and xhtml:link hreflang alternates", () => {
+  test("generateSitemapXml emits all 12 localized routes and xhtml:link hreflang alternates", () => {
     const xml = generateSitemapXml(SEO_PAGES, "2026-12-06");
 
     expect(xml).toContain('xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
@@ -188,14 +209,13 @@ describe("prerenderHtml", () => {
     }
 
     const locMatches = xml.match(/<loc>/g) ?? [];
-    expect(locMatches).toHaveLength(7);
+    expect(locMatches).toHaveLength(12);
 
     const xhtmlMatches = xml.match(/<xhtml:link\s+rel="alternate"/g) ?? [];
-    // 7 home-i18n routes × 8 alternates (7 languages + x-default)
-    expect(xhtmlMatches).toHaveLength(56);
+    expect(xhtmlMatches).toHaveLength(156);
   });
 
-  test("generateLlmsTxt includes home and all 6 localized URLs", () => {
+  test("generateLlmsTxt includes home and all 11 localized URLs", () => {
     const llms = generateLlmsTxt(SEO_PAGES);
 
     expect(llms).toContain("# Fake My Run");

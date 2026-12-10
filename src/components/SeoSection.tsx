@@ -30,7 +30,7 @@ export function LanguageSwitcher({ currentPage }: LanguageSwitcherProps) {
           <ChevronDown className="w-3 h-3 opacity-80" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-44 p-1 bg-white">
+      <PopoverContent align="end" className="w-44 max-h-72 overflow-y-auto p-1 bg-white">
         <nav aria-label="Language selector" className="flex flex-col">
           {SEO_PAGES.map((target) => {
             const isCurrent = target.id === currentPage.id;
@@ -133,14 +133,27 @@ export function SeoSection({ page }: SeoSectionProps) {
             Fake My Run — 100% free browser-based GPX, FIT &amp; Strava stats
             overlay generator.
           </p>
-          <a
-            href="https://github.com/yasoob/fake-my-run"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-gray-600 hover:text-red-600 font-medium"
-          >
-            Open Source on GitHub
-          </a>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <a
+              href="https://printmaps.yasoob.me/gpx-map-maker/?utm_source=fakemyrun&utm_medium=referral&utm_campaign=footer_link"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() =>
+                trackEvent("click_printmaps_promo", { placement: "footer" })
+              }
+              className="text-gray-600 hover:text-red-600 font-medium"
+            >
+              Printable Map Posters
+            </a>
+            <a
+              href="https://github.com/yasoob/fake-my-run"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-gray-600 hover:text-red-600 font-medium"
+            >
+              Open Source on GitHub
+            </a>
+          </div>
         </div>
       </footer>
     </>

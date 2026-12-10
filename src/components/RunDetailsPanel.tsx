@@ -473,6 +473,25 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
           </button>
         </p>
 
+        {canDownload && (
+          <p className="text-xs text-gray-500 text-center mt-2">
+            Want a wall poster of this route?{" "}
+            <a
+              href="https://printmaps.yasoob.me/gpx-map-maker/?utm_source=fakemyrun&utm_medium=referral&utm_campaign=export_panel"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() =>
+                trackEvent("click_printmaps_promo", {
+                  placement: "export_panel",
+                })
+              }
+              className="text-gray-700 underline hover:text-red-500 transition-colors"
+            >
+              Print it on PrintMaps →
+            </a>
+          </p>
+        )}
+
         <TermsDialog open={isTermsOpen} onOpenChange={setIsTermsOpen} />
       </div>
     </>

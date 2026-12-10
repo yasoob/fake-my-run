@@ -21,7 +21,8 @@ export type AnalyticsEventName =
   | "import_gpx"
   | "select_preset"
   | "toggle_realism"
-  | "select_language";
+  | "select_language"
+  | "click_printmaps_promo";
 
 declare global {
   interface Window {

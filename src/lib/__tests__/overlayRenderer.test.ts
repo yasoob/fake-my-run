@@ -715,8 +715,8 @@ describe("renderStatsOverlay", () => {
     expect(gradients).toHaveLength(2);
     expect(gradients[0].args).toEqual([0, 0, 0, 1920 * 0.5]);
     expect(gradients[1].args).toEqual([0, 1920 * 0.5, 0, 1920]);
-    expect(low.gradientStops).toContainEqual([0, "rgba(0, 0, 0, 0.42)"]);
-    expect(low.gradientStops).toContainEqual([1, "rgba(0, 0, 0, 0.52)"]);
+    expect(low.gradientStops).toContainEqual([0, "rgba(0, 0, 0, 0.48)"]);
+    expect(low.gradientStops).toContainEqual([1, "rgba(0, 0, 0, 0.56)"]);
     expect(
       low.calls.some(
         (c) =>

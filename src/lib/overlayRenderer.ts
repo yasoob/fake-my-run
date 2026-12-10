@@ -307,8 +307,8 @@ function resolvePalette(theme: OverlayTheme, accent: string): ThemePalette {
   if (theme === "photo") {
     return {
       primaryText: "#FFFFFF",
-      labelText: "rgba(255, 255, 255, 0.92)",
-      metaText: "rgba(255, 255, 255, 0.94)",
+      labelText: "rgba(255, 255, 255, 0.95)",
+      metaText: "rgba(255, 255, 255, 0.96)",
       dividerColor: "rgba(255, 255, 255, 0.32)",
       shadowColor: "rgba(0, 0, 0, 0.55)",
       shadowBlur: 18,
@@ -515,8 +515,8 @@ function drawBackground(
           0,
           width,
           midY,
-          "rgba(0, 0, 0, 0.42)",
-          "rgba(0, 0, 0, 0.22)"
+          "rgba(0, 0, 0, 0.48)",
+          "rgba(0, 0, 0, 0.36)"
         );
         fillVerticalGradient(
           ctx,
@@ -524,8 +524,8 @@ function drawBackground(
           midY,
           width,
           height - midY,
-          "rgba(0, 0, 0, 0.22)",
-          "rgba(0, 0, 0, 0.52)"
+          "rgba(0, 0, 0, 0.36)",
+          "rgba(0, 0, 0, 0.56)"
         );
       }
     } else {

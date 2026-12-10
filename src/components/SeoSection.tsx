@@ -30,8 +30,11 @@ export function LanguageSwitcher({ currentPage }: LanguageSwitcherProps) {
           <ChevronDown className="w-3 h-3 opacity-80" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-44 max-h-72 overflow-y-auto p-1 bg-white">
-        <nav aria-label="Language selector" className="flex flex-col">
+      <PopoverContent
+        align="end"
+        className="w-72 max-h-[min(22rem,var(--radix-popover-content-available-height))] overflow-y-auto p-1.5 bg-white"
+      >
+        <nav aria-label="Language selector" className="grid grid-cols-2 gap-0.5">
           {SEO_PAGES.map((target) => {
             const isCurrent = target.id === currentPage.id;
             return (
@@ -45,14 +48,16 @@ export function LanguageSwitcher({ currentPage }: LanguageSwitcherProps) {
                     trackEvent("select_language", { lang: target.lang });
                   }
                 }}
-                className={`flex items-center justify-between rounded px-2.5 py-1.5 text-sm transition-colors ${
+                className={`flex items-center justify-between gap-1 rounded px-2 py-1.5 text-sm transition-colors ${
                   isCurrent
                     ? "bg-red-50 text-red-600 font-semibold"
                     : "text-gray-700 hover:bg-gray-100"
                 }`}
               >
-                <span>{target.langLabel}</span>
-                {isCurrent && <Check className="w-3.5 h-3.5 text-red-500" />}
+                <span className="truncate">{target.langLabel}</span>
+                {isCurrent && (
+                  <Check className="w-3.5 h-3.5 shrink-0 text-red-500" />
+                )}
               </a>
             );
           })}

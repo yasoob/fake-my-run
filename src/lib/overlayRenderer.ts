@@ -91,8 +91,9 @@ const FONT_FAMILY =
 const INK_HEX = "#111827";
 const WHITE_HEX = "#ffffff";
 
-const DEFAULT_PHOTO_DIM = 0.35;
-const MAX_PHOTO_DIM = 0.75;
+export const MIN_PHOTO_DIM = 0.2;
+export const MAX_PHOTO_DIM = 0.75;
+export const DEFAULT_PHOTO_DIM = 0.45;
 
 export function getOverlayDimensions(layout: OverlayLayout): CanvasDimensions {
   switch (layout) {
@@ -222,6 +223,38 @@ function normalizeHex(color: string): string {
   return color.trim().toLowerCase();
 }
 
+export function resolveVisibleAccent(
+  theme: OverlayTheme,
+  accent: string
+): string {
+  const normalized = normalizeHex(accent);
+  if (theme === "light" && normalized === WHITE_HEX) {
+    return "#111827";
+  }
+  if ((theme === "dark" || theme === "photo") && normalized === INK_HEX) {
+    return "#FC4C02";
+  }
+  return accent;
+}
+
+function resolveKickerColor(
+  theme: OverlayTheme,
+  accent: string,
+  palette: ThemePalette
+): string {
+  if (theme === "transparent" || theme === "photo") {
+    return palette.metaText;
+  }
+  const normalized = normalizeHex(accent);
+  if (
+    (theme === "light" && normalized === WHITE_HEX) ||
+    (theme === "dark" && normalized === INK_HEX)
+  ) {
+    return palette.metaText;
+  }
+  return resolveVisibleAccent(theme, accent);
+}
+
 function hexToRgba(hex: string, alpha: number): string {
   const cleaned = hex.trim().replace(/^#/, "");
   if (cleaned.length !== 6) {
@@ -237,7 +270,7 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 function resolvePalette(theme: OverlayTheme, accent: string): ThemePalette {
-  const normalizedAccent = normalizeHex(accent);
+  const normalizedAccent = normalizeHex(resolveVisibleAccent(theme, accent));
 
   if (theme === "transparent") {
     if (normalizedAccent === INK_HEX) {
@@ -272,7 +305,6 @@ function resolvePalette(theme: OverlayTheme, accent: string): ThemePalette {
   }
 
   if (theme === "photo") {
-    const darkAccent = normalizedAccent === INK_HEX;
     return {
       primaryText: "#FFFFFF",
       labelText: "rgba(255, 255, 255, 0.8)",
@@ -281,17 +313,14 @@ function resolvePalette(theme: OverlayTheme, accent: string): ThemePalette {
       shadowColor: "rgba(0, 0, 0, 0.55)",
       shadowBlur: 18,
       shadowOffsetY: 3,
-      routeShadowColor: darkAccent
-        ? "rgba(255, 255, 255, 0.4)"
-        : "rgba(0, 0, 0, 0.5)",
-      routeShadowBlur: darkAccent ? 12 : 14,
-      routeShadowOffsetY: darkAccent ? 0 : 3,
+      routeShadowColor: "rgba(0, 0, 0, 0.5)",
+      routeShadowBlur: 14,
+      routeShadowOffsetY: 3,
       markerContrast: "#111827",
     };
   }
 
   if (theme === "dark") {
-    const darkAccent = normalizedAccent === INK_HEX;
     return {
       primaryText: "#FFFFFF",
       labelText: "#9CA3AF",
@@ -300,17 +329,14 @@ function resolvePalette(theme: OverlayTheme, accent: string): ThemePalette {
       shadowColor: "transparent",
       shadowBlur: 0,
       shadowOffsetY: 0,
-      routeShadowColor: darkAccent
-        ? "rgba(255, 255, 255, 0.35)"
-        : "rgba(0, 0, 0, 0.35)",
-      routeShadowBlur: darkAccent ? 10 : 12,
-      routeShadowOffsetY: darkAccent ? 0 : 4,
+      routeShadowColor: "rgba(0, 0, 0, 0.35)",
+      routeShadowBlur: 12,
+      routeShadowOffsetY: 4,
       markerContrast: "#09090B",
     };
   }
 
   // Light theme
-  const lightAccent = normalizedAccent === WHITE_HEX;
   return {
     primaryText: "#111827",
     labelText: "#6B7280",
@@ -319,10 +345,8 @@ function resolvePalette(theme: OverlayTheme, accent: string): ThemePalette {
     shadowColor: "transparent",
     shadowBlur: 0,
     shadowOffsetY: 0,
-    routeShadowColor: lightAccent
-      ? "rgba(17, 24, 39, 0.45)"
-      : "rgba(17, 24, 39, 0.12)",
-    routeShadowBlur: lightAccent ? 10 : 8,
+    routeShadowColor: "rgba(17, 24, 39, 0.12)",
+    routeShadowBlur: 8,
     routeShadowOffsetY: 2,
     markerContrast: "#FFFFFF",
   };
@@ -330,6 +354,30 @@ function resolvePalette(theme: OverlayTheme, accent: string): ThemePalette {
 
 function makeFont(weight: number, sizePx: number): string {
   return `${weight} ${sizePx}px ${FONT_FAMILY}`;
+}
+
+export function fitFontSize(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  weight: number,
+  maxSize: number,
+  minSize: number,
+  maxWidth: number
+): number {
+  if (typeof ctx.measureText !== "function" || maxWidth <= 0) {
+    return maxSize;
+  }
+  ctx.save();
+  let size = maxSize;
+  while (size > minSize) {
+    ctx.font = makeFont(weight, size);
+    if ((ctx.measureText(text)?.width ?? 0) <= maxWidth) {
+      break;
+    }
+    size = Math.max(minSize, size - 2);
+  }
+  ctx.restore();
+  return size;
 }
 
 function drawRoundedRectPath(
@@ -354,11 +402,75 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
+function drawRoundedBox(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+  fillStyle?: string,
+  strokeStyle?: string,
+  lineWidth = 2
+): void {
+  ctx.save();
+  drawRoundedRectPath(ctx, x, y, width, height, radius);
+  if (fillStyle) {
+    ctx.fillStyle = fillStyle;
+    ctx.fill();
+  }
+  if (strokeStyle) {
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawDividerLine(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  color: string,
+  lineWidth = 1.5
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function fillVerticalGradient(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  topColor: string,
+  bottomColor: string
+): void {
+  if (typeof ctx.createLinearGradient === "function") {
+    const grad = ctx.createLinearGradient(0, y, 0, y + height);
+    grad.addColorStop(0, topColor);
+    grad.addColorStop(1, bottomColor);
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = topColor;
+  }
+  ctx.fillRect(x, y, width, height);
+}
+
 function clampPhotoDim(photoDim: number | undefined): number {
   if (typeof photoDim !== "number" || !Number.isFinite(photoDim)) {
     return DEFAULT_PHOTO_DIM;
   }
-  return Math.min(MAX_PHOTO_DIM, Math.max(0, photoDim));
+  return Math.min(MAX_PHOTO_DIM, Math.max(MIN_PHOTO_DIM, photoDim));
 }
 
 function drawBackground(
@@ -368,9 +480,9 @@ function drawBackground(
   config: OverlayRenderConfig
 ): void {
   const { theme, accent, layout, backgroundImage } = config;
-  if (theme === "transparent") {
-    return;
-  }
+  if (theme === "transparent") return;
+
+  const visibleAccent = resolveVisibleAccent(theme, accent);
 
   ctx.save();
   if (theme === "photo") {
@@ -396,77 +508,56 @@ function drawBackground(
       ctx.fillRect(0, 0, width, height);
 
       if (typeof ctx.createLinearGradient === "function") {
-        const vignette = ctx.createLinearGradient(0, height * 0.45, 0, height);
-        vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
-        vignette.addColorStop(1, "rgba(0, 0, 0, 0.42)");
-        ctx.fillStyle = vignette;
-        ctx.fillRect(0, height * 0.45, width, height * 0.55);
+        fillVerticalGradient(
+          ctx,
+          0,
+          0,
+          width,
+          height * 0.38,
+          "rgba(0, 0, 0, 0.42)",
+          "rgba(0, 0, 0, 0)"
+        );
+        fillVerticalGradient(
+          ctx,
+          0,
+          height * 0.48,
+          width,
+          height - height * 0.48,
+          "rgba(0, 0, 0, 0)",
+          "rgba(0, 0, 0, 0.52)"
+        );
       }
     } else {
-      if (typeof ctx.createLinearGradient === "function") {
-        const grad = ctx.createLinearGradient(0, 0, 0, height);
-        grad.addColorStop(0, "#1f2937");
-        grad.addColorStop(1, "#0f172a");
-        ctx.fillStyle = grad;
-      } else {
-        ctx.fillStyle = "#1f2937";
-      }
-      ctx.fillRect(0, 0, width, height);
+      fillVerticalGradient(ctx, 0, 0, width, height, "#1f2937", "#0f172a");
     }
     ctx.restore();
     return;
   }
 
-  if (theme === "dark") {
-    if (typeof ctx.createLinearGradient === "function") {
-      const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, "#111827");
-      grad.addColorStop(1, "#09090B");
-      ctx.fillStyle = grad;
-    } else {
-      ctx.fillStyle = "#111827";
-    }
-    ctx.fillRect(0, 0, width, height);
+  const isDark = theme === "dark";
+  fillVerticalGradient(
+    ctx,
+    0,
+    0,
+    width,
+    height,
+    isDark ? "#111827" : layout === "card" ? "#F3F4F6" : "#FFFFFF",
+    isDark ? "#09090B" : layout === "card" ? "#E5E7EB" : "#F9FAFB"
+  );
 
-    if (layout !== "card") {
-      const inset = 32;
-      drawRoundedRectPath(
-        ctx,
-        inset,
-        inset,
-        width - inset * 2,
-        height - inset * 2,
-        40
-      );
-      ctx.strokeStyle = hexToRgba(accent, 0.35);
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
-  } else {
-    if (typeof ctx.createLinearGradient === "function") {
-      const grad = ctx.createLinearGradient(0, 0, 0, height);
-      grad.addColorStop(0, layout === "card" ? "#F3F4F6" : "#FFFFFF");
-      grad.addColorStop(1, layout === "card" ? "#E5E7EB" : "#F9FAFB");
-      ctx.fillStyle = grad;
-    } else {
-      ctx.fillStyle = layout === "card" ? "#F3F4F6" : "#FFFFFF";
-    }
-    ctx.fillRect(0, 0, width, height);
-
-    if (layout !== "card") {
-      const inset = 32;
-      drawRoundedRectPath(
-        ctx,
-        inset,
-        inset,
-        width - inset * 2,
-        height - inset * 2,
-        40
-      );
-      ctx.strokeStyle = "#E5E7EB";
-      ctx.lineWidth = 3;
-      ctx.stroke();
-    }
+  if (layout !== "card") {
+    const inset = 32;
+    drawRoundedBox(
+      ctx,
+      inset,
+      inset,
+      width - inset * 2,
+      height - inset * 2,
+      40,
+      undefined,
+      isDark ? hexToRgba(visibleAccent, 0.35) : "#E5E7EB",
+      3
+    );
   }
   ctx.restore();
 }
@@ -619,17 +710,236 @@ function buildKicker(config: OverlayRenderConfig): string {
   return parts.join("  •  ");
 }
 
-function resolveKickerColor(
-  config: OverlayRenderConfig,
-  palette: ThemePalette
-): string {
-  if (
-    config.theme === "transparent" ||
-    (config.theme === "photo" && normalizeHex(config.accent) === INK_HEX)
-  ) {
-    return palette.metaText;
+interface HeaderOptions {
+  kicker: string;
+  title: string;
+  x: number;
+  y: number;
+  maxWidth: number;
+  align: CanvasTextAlign;
+  kickerSize: number;
+  titleSize: number;
+  titleWeight?: number;
+  gap: number;
+  kickerColor: string;
+  palette: ThemePalette;
+  dotColor?: string;
+  dotRadius?: number;
+}
+
+function measureHeaderHeight(
+  kicker: string,
+  title: string,
+  kickerSize: number,
+  titleSize: number,
+  gap: number
+): number {
+  let total = 0;
+  if (kicker) total += kickerSize;
+  if (kicker && title) total += gap;
+  if (title) total += titleSize;
+  return total;
+}
+
+function drawHeader(
+  ctx: CanvasRenderingContext2D,
+  opts: HeaderOptions
+): number {
+  let cursorY = opts.y;
+
+  if (opts.kicker) {
+    let kickerX = opts.x;
+    let kickerMaxWidth = opts.maxWidth;
+
+    if (opts.dotColor && opts.dotRadius && opts.align === "left") {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(
+        opts.x + opts.dotRadius,
+        cursorY + opts.kickerSize / 2,
+        opts.dotRadius,
+        0,
+        Math.PI * 2
+      );
+      ctx.fillStyle = opts.dotColor;
+      ctx.fill();
+      ctx.restore();
+
+      const dotOffset = opts.dotRadius * 2 + 12;
+      kickerX += dotOffset;
+      kickerMaxWidth = Math.max(0, kickerMaxWidth - dotOffset);
+    }
+
+    drawTextLine(ctx, opts.kicker, kickerX, cursorY, {
+      font: makeFont(700, opts.kickerSize),
+      color: opts.kickerColor,
+      align: opts.align,
+      palette: opts.palette,
+      maxWidth: kickerMaxWidth,
+    });
+    cursorY += opts.kickerSize + (opts.title ? opts.gap : 0);
   }
-  return config.accent;
+
+  if (opts.title) {
+    drawTextLine(ctx, opts.title, opts.x, cursorY, {
+      font: makeFont(opts.titleWeight ?? 700, opts.titleSize),
+      color: opts.palette.primaryText,
+      align: opts.align,
+      palette: opts.palette,
+      maxWidth: opts.maxWidth,
+    });
+    cursorY += opts.titleSize;
+  }
+
+  return cursorY;
+}
+
+interface MetricStackOptions {
+  centerX: number;
+  startY: number;
+  maxWidth: number;
+  labelSize: number;
+  heroValueSize: number;
+  valueSize: number;
+  minValueSize?: number;
+  labelGap: number;
+  metricGap: number;
+  palette: ThemePalette;
+}
+
+function measureMetricStackHeight(
+  count: number,
+  labelSize: number,
+  heroValueSize: number,
+  valueSize: number,
+  labelGap: number,
+  metricGap: number
+): number {
+  let total = 0;
+  for (let i = 0; i < count; i += 1) {
+    const valSize = i === 0 ? heroValueSize : valueSize;
+    total += labelSize + labelGap + valSize + (i > 0 ? metricGap : 0);
+  }
+  return total;
+}
+
+function drawMetricStack(
+  ctx: CanvasRenderingContext2D,
+  metrics: MetricItem[],
+  opts: MetricStackOptions
+): number {
+  const minVal = opts.minValueSize ?? 28;
+  let cursorY = opts.startY;
+
+  for (let i = 0; i < metrics.length; i += 1) {
+    const metric = metrics[i];
+    const targetValueSize = i === 0 ? opts.heroValueSize : opts.valueSize;
+    const fittedValueSize = fitFontSize(
+      ctx,
+      metric.value,
+      800,
+      targetValueSize,
+      minVal,
+      opts.maxWidth
+    );
+
+    drawTextLine(ctx, metric.label, opts.centerX, cursorY, {
+      font: makeFont(600, opts.labelSize),
+      color: opts.palette.labelText,
+      align: "center",
+      palette: opts.palette,
+      maxWidth: opts.maxWidth,
+    });
+    cursorY += opts.labelSize + opts.labelGap;
+
+    drawTextLine(ctx, metric.value, opts.centerX, cursorY, {
+      font: makeFont(800, fittedValueSize),
+      color: opts.palette.primaryText,
+      align: "center",
+      palette: opts.palette,
+    });
+    cursorY += targetValueSize + opts.metricGap;
+  }
+
+  return cursorY;
+}
+
+interface MetricRowOptions {
+  x: number;
+  y: number;
+  width: number;
+  labelSize: number;
+  valueSize: number;
+  minValueSize?: number;
+  labelGap: number;
+  colGap: number;
+  palette: ThemePalette;
+  showDividers?: boolean;
+  dividerInset?: number;
+}
+
+function drawMetricRow(
+  ctx: CanvasRenderingContext2D,
+  metrics: MetricItem[],
+  opts: MetricRowOptions
+): number {
+  if (metrics.length === 0) {
+    return 0;
+  }
+
+  const colWidth = opts.width / metrics.length;
+  const cellMaxWidth = Math.max(40, colWidth - opts.colGap);
+  const minValueSize = opts.minValueSize ?? 16;
+
+  const fittedValueSize = metrics.reduce(
+    (size, metric) =>
+      Math.min(
+        size,
+        fitFontSize(ctx, metric.value, 800, size, minValueSize, cellMaxWidth)
+      ),
+    opts.valueSize
+  );
+  const fittedLabelSize = metrics.reduce(
+    (size, metric) =>
+      Math.min(
+        size,
+        fitFontSize(ctx, metric.label, 600, size, 12, cellMaxWidth)
+      ),
+    opts.labelSize
+  );
+
+  const rowHeight = opts.labelSize + opts.labelGap + opts.valueSize;
+  const dividerInset = opts.dividerInset ?? 14;
+
+  metrics.forEach((metric, index) => {
+    const cellX = opts.x + index * colWidth;
+
+    if (opts.showDividers && index > 0) {
+      drawDividerLine(
+        ctx,
+        cellX - dividerInset,
+        opts.y + 4,
+        cellX - dividerInset,
+        opts.y + rowHeight - 4,
+        opts.palette.dividerColor
+      );
+    }
+
+    drawTextLine(ctx, metric.label, cellX, opts.y, {
+      font: makeFont(600, fittedLabelSize),
+      color: opts.palette.labelText,
+      align: "left",
+      palette: opts.palette,
+    });
+    drawTextLine(ctx, metric.value, cellX, opts.y + opts.labelSize + opts.labelGap, {
+      font: makeFont(800, fittedValueSize),
+      color: opts.palette.primaryText,
+      align: "left",
+      palette: opts.palette,
+    });
+  });
+
+  return rowHeight;
 }
 
 function renderStickerLayout(
@@ -655,15 +965,15 @@ function renderStickerLayout(
   const labelGap = 8;
   const metricGap = hasFourMetrics ? 24 : 34;
 
-  let headerHeight = 0;
-  if (kicker) headerHeight += kickerSize;
-  if (kicker && titleText) headerHeight += 12;
-  if (titleText) headerHeight += titleSize;
-
-  const metricsHeight = metrics.reduce((acc, _metric, index) => {
-    const valSize = index === 0 ? heroValueSize : valueSize;
-    return acc + labelSize + labelGap + valSize + (index > 0 ? metricGap : 0);
-  }, 0);
+  const headerHeight = measureHeaderHeight(kicker, titleText, kickerSize, titleSize, 12);
+  const metricsHeight = measureMetricStackHeight(
+    metrics.length,
+    labelSize,
+    heroValueSize,
+    valueSize,
+    labelGap,
+    metricGap
+  );
 
   const headerBottomGap = headerHeight > 0 ? 36 : 0;
   const contentHeight = headerHeight + headerBottomGap + metricsHeight;
@@ -672,54 +982,35 @@ function renderStickerLayout(
     ? 60
     : Math.max(60, Math.round((height - contentHeight) / 2));
 
-  if (kicker) {
-    drawTextLine(ctx, kicker, centerX, cursorY, {
-      font: makeFont(700, kickerSize),
-      color: resolveKickerColor(config, palette),
-      align: "center",
-      palette,
-      maxWidth: maxTextWidth,
-    });
-    cursorY += kickerSize + (titleText ? 12 : 0);
-  }
-
-  if (titleText) {
-    drawTextLine(ctx, titleText, centerX, cursorY, {
-      font: makeFont(700, titleSize),
-      color: palette.primaryText,
-      align: "center",
-      palette,
-      maxWidth: maxTextWidth,
-    });
-    cursorY += titleSize;
-  }
+  cursorY = drawHeader(ctx, {
+    kicker,
+    title: titleText,
+    x: centerX,
+    y: cursorY,
+    maxWidth: maxTextWidth,
+    align: "center",
+    kickerSize,
+    titleSize,
+    gap: 12,
+    kickerColor: resolveKickerColor(config.theme, config.accent, palette),
+    palette,
+  });
 
   if (headerHeight > 0) {
     cursorY += headerBottomGap;
   }
 
-  for (let i = 0; i < metrics.length; i += 1) {
-    const metric = metrics[i];
-    const currentValueSize = i === 0 ? heroValueSize : valueSize;
-
-    drawTextLine(ctx, metric.label, centerX, cursorY, {
-      font: makeFont(600, labelSize),
-      color: palette.labelText,
-      align: "center",
-      palette,
-      maxWidth: maxTextWidth,
-    });
-    cursorY += labelSize + labelGap;
-
-    drawTextLine(ctx, metric.value, centerX, cursorY, {
-      font: makeFont(800, currentValueSize),
-      color: palette.primaryText,
-      align: "center",
-      palette,
-      maxWidth: maxTextWidth,
-    });
-    cursorY += currentValueSize + metricGap;
-  }
+  cursorY = drawMetricStack(ctx, metrics, {
+    centerX,
+    startY: cursorY,
+    maxWidth: maxTextWidth,
+    labelSize,
+    heroValueSize,
+    valueSize,
+    labelGap,
+    metricGap,
+    palette,
+  });
 
   if (hasRoute) {
     const routeTop = cursorY + 8;
@@ -736,7 +1027,7 @@ function renderStickerLayout(
         height: routeHeight,
         padding: 16,
       },
-      config.accent,
+      resolveVisibleAccent(config.theme, config.accent),
       palette,
       strokeWidth
     );
@@ -765,138 +1056,76 @@ function renderStoryLayout(
   const labelGap = 10;
   const metricGap = 40;
 
-  let headerHeight = 0;
-  if (kicker) headerHeight += kickerSize;
-  if (kicker && titleText) headerHeight += 16;
-  if (titleText) headerHeight += titleSize;
-
-  const metricsHeight = metrics.reduce((acc, _metric, index) => {
-    const valSize = index === 0 ? heroValueSize : valueSize;
-    return acc + labelSize + labelGap + valSize + (index > 0 ? metricGap : 0);
-  }, 0);
+  const headerHeight = measureHeaderHeight(kicker, titleText, kickerSize, titleSize, 16);
+  const metricsHeight = measureMetricStackHeight(
+    metrics.length,
+    labelSize,
+    heroValueSize,
+    valueSize,
+    labelGap,
+    metricGap
+  );
 
   const safeTop = 180;
   const safeBottom = 180;
   const safeHeight = height - safeTop - safeBottom;
+  const headerGap = headerHeight > 0 ? (hasRoute ? 48 : 56) : 0;
 
-  if (!hasRoute) {
-    const headerGap = headerHeight > 0 ? 56 : 0;
-    const totalHeight = headerHeight + headerGap + metricsHeight;
-    let cursorY = safeTop + Math.max(0, Math.round((safeHeight - totalHeight) / 2));
+  const startY = hasRoute
+    ? safeTop
+    : safeTop +
+      Math.max(0, Math.round((safeHeight - (headerHeight + headerGap + metricsHeight)) / 2));
 
-    if (kicker) {
-      drawTextLine(ctx, kicker, centerX, cursorY, {
-        font: makeFont(700, kickerSize),
-        color: resolveKickerColor(config, palette),
-        align: "center",
-        palette,
-        maxWidth: maxTextWidth,
-      });
-      cursorY += kickerSize + (titleText ? 16 : 0);
-    }
-    if (titleText) {
-      drawTextLine(ctx, titleText, centerX, cursorY, {
-        font: makeFont(700, titleSize),
-        color: palette.primaryText,
-        align: "center",
-        palette,
-        maxWidth: maxTextWidth,
-      });
-      cursorY += titleSize;
-    }
-    if (headerHeight > 0) {
-      cursorY += headerGap;
-    }
-
-    for (let i = 0; i < metrics.length; i += 1) {
-      const metric = metrics[i];
-      const currentValueSize = i === 0 ? heroValueSize : valueSize;
-      drawTextLine(ctx, metric.label, centerX, cursorY, {
-        font: makeFont(600, labelSize),
-        color: palette.labelText,
-        align: "center",
-        palette,
-        maxWidth: maxTextWidth,
-      });
-      cursorY += labelSize + labelGap;
-
-      drawTextLine(ctx, metric.value, centerX, cursorY, {
-        font: makeFont(800, currentValueSize),
-        color: palette.primaryText,
-        align: "center",
-        palette,
-        maxWidth: maxTextWidth,
-      });
-      cursorY += currentValueSize + metricGap;
-    }
-    return;
-  }
-
-  let cursorY = safeTop;
-  if (kicker) {
-    drawTextLine(ctx, kicker, centerX, cursorY, {
-      font: makeFont(700, kickerSize),
-      color: resolveKickerColor(config, palette),
-      align: "center",
-      palette,
-      maxWidth: maxTextWidth,
-    });
-    cursorY += kickerSize + (titleText ? 16 : 0);
-  }
-  if (titleText) {
-    drawTextLine(ctx, titleText, centerX, cursorY, {
-      font: makeFont(700, titleSize),
-      color: palette.primaryText,
-      align: "center",
-      palette,
-      maxWidth: maxTextWidth,
-    });
-    cursorY += titleSize;
-  }
-
-  const routeTop = cursorY + (headerHeight > 0 ? 48 : 0);
-  const metricsStartY = height - safeBottom - metricsHeight;
-  const routeHeight = Math.max(240, metricsStartY - routeTop - 56);
-  const strokeWidth = Math.max(10, Math.round(width * 0.012));
-
-  drawRouteSilhouette(
-    ctx,
-    config.coords,
-    {
-      x: 100,
-      y: routeTop,
-      width: width - 200,
-      height: routeHeight,
-      padding: 20,
-    },
-    config.accent,
+  const afterHeaderY = drawHeader(ctx, {
+    kicker,
+    title: titleText,
+    x: centerX,
+    y: startY,
+    maxWidth: maxTextWidth,
+    align: "center",
+    kickerSize,
+    titleSize,
+    gap: 16,
+    kickerColor: resolveKickerColor(config.theme, config.accent, palette),
     palette,
-    strokeWidth
-  );
+  });
 
-  let statY = metricsStartY;
-  for (let i = 0; i < metrics.length; i += 1) {
-    const metric = metrics[i];
-    const currentValueSize = i === 0 ? heroValueSize : valueSize;
+  const metricsStartY = hasRoute
+    ? height - safeBottom - metricsHeight
+    : afterHeaderY + headerGap;
 
-    drawTextLine(ctx, metric.label, centerX, statY, {
-      font: makeFont(600, labelSize),
-      color: palette.labelText,
-      align: "center",
+  if (hasRoute) {
+    const routeTop = afterHeaderY + headerGap;
+    const routeHeight = Math.max(240, metricsStartY - routeTop - 56);
+    const strokeWidth = Math.max(10, Math.round(width * 0.012));
+
+    drawRouteSilhouette(
+      ctx,
+      config.coords,
+      {
+        x: 100,
+        y: routeTop,
+        width: width - 200,
+        height: routeHeight,
+        padding: 20,
+      },
+      resolveVisibleAccent(config.theme, config.accent),
       palette,
-      maxWidth: maxTextWidth,
-    });
-    statY += labelSize + labelGap;
-
-    drawTextLine(ctx, metric.value, centerX, statY, {
-      font: makeFont(800, currentValueSize),
-      color: palette.primaryText,
-      align: "center",
-      palette,
-      maxWidth: maxTextWidth,
-    });
-    statY += currentValueSize + metricGap;
+      strokeWidth
+    );
   }
+
+  drawMetricStack(ctx, metrics, {
+    centerX,
+    startY: metricsStartY,
+    maxWidth: maxTextWidth,
+    labelSize,
+    heroValueSize,
+    valueSize,
+    labelGap,
+    metricGap,
+    palette,
+  });
 }
 
 function renderSquareLayout(
@@ -924,13 +1153,9 @@ function renderSquareLayout(
   const rowHeight = labelSize + labelGap + valueSize;
   const rowGap = 36;
   const metricsBlockHeight = isGrid2x2 ? rowHeight * 2 + rowGap : rowHeight;
+  const headerHeight = measureHeaderHeight(kicker, titleText, kickerSize, titleSize, 12);
 
-  let headerHeight = 0;
-  if (kicker) headerHeight += kickerSize;
-  if (kicker && titleText) headerHeight += 12;
-  if (titleText) headerHeight += titleSize;
-
-  let cursorY = hasRoute
+  const startY = hasRoute
     ? padY
     : Math.max(
         padY,
@@ -939,107 +1164,56 @@ function renderSquareLayout(
         )
       );
 
-  if (kicker) {
-    drawTextLine(ctx, kicker, padX, cursorY, {
-      font: makeFont(700, kickerSize),
-      color: resolveKickerColor(config, palette),
-      align: "left",
-      palette,
-      maxWidth: contentWidth,
-    });
-    cursorY += kickerSize + (titleText ? 12 : 0);
-  }
-
-  if (titleText) {
-    drawTextLine(ctx, titleText, padX, cursorY, {
-      font: makeFont(800, titleSize),
-      color: palette.primaryText,
-      align: "left",
-      palette,
-      maxWidth: contentWidth,
-    });
-    cursorY += titleSize;
-  }
+  const afterHeaderY = drawHeader(ctx, {
+    kicker,
+    title: titleText,
+    x: padX,
+    y: startY,
+    maxWidth: contentWidth,
+    align: "left",
+    kickerSize,
+    titleSize,
+    titleWeight: 800,
+    gap: 12,
+    kickerColor: resolveKickerColor(config.theme, config.accent, palette),
+    palette,
+  });
 
   const metricsTopY = hasRoute
     ? height - padY - metricsBlockHeight
-    : cursorY + (headerHeight > 0 ? 52 : 0);
+    : afterHeaderY + (headerHeight > 0 ? 52 : 0);
 
   if (hasRoute) {
-    const routeTop = cursorY + (headerHeight > 0 ? 32 : 0);
+    const routeTop = afterHeaderY + (headerHeight > 0 ? 32 : 0);
     const routeBottom = metricsTopY - 40;
     const routeHeight = Math.max(180, routeBottom - routeTop);
-    const strokeWidth = Math.max(8, Math.round(width * 0.011));
 
     drawRouteSilhouette(
       ctx,
       config.coords,
-      {
-        x: padX,
-        y: routeTop,
-        width: contentWidth,
-        height: routeHeight,
-        padding: 18,
-      },
-      config.accent,
+      { x: padX, y: routeTop, width: contentWidth, height: routeHeight, padding: 18 },
+      resolveVisibleAccent(config.theme, config.accent),
       palette,
-      strokeWidth
+      Math.max(8, Math.round(width * 0.011))
     );
-
-    // Subtle divider above metrics
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(padX, metricsTopY - 24);
-    ctx.lineTo(width - padX, metricsTopY - 24);
-    ctx.strokeStyle = palette.dividerColor;
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.restore();
+    drawDividerLine(ctx, padX, metricsTopY - 24, width - padX, metricsTopY - 24, palette.dividerColor, 2);
   }
 
+  const rowOpts = {
+    x: padX,
+    width: contentWidth,
+    labelSize,
+    valueSize,
+    minValueSize: 24,
+    labelGap,
+    colGap: isGrid2x2 ? 24 : 20,
+    palette,
+  };
   if (isGrid2x2) {
-    const colWidth = contentWidth / 2;
-    metrics.slice(0, 4).forEach((metric, index) => {
-      const col = index % 2;
-      const row = Math.floor(index / 2);
-      const cellX = padX + col * colWidth;
-      const cellY = metricsTopY + row * (rowHeight + rowGap);
-
-      drawTextLine(ctx, metric.label, cellX, cellY, {
-        font: makeFont(600, labelSize),
-        color: palette.labelText,
-        align: "left",
-        palette,
-        maxWidth: colWidth - 24,
-      });
-      drawTextLine(ctx, metric.value, cellX, cellY + labelSize + labelGap, {
-        font: makeFont(800, valueSize),
-        color: palette.primaryText,
-        align: "left",
-        palette,
-        maxWidth: colWidth - 24,
-      });
-    });
+    drawMetricRow(ctx, metrics.slice(0, 2), { ...rowOpts, y: metricsTopY });
+    drawMetricRow(ctx, metrics.slice(2, 4), { ...rowOpts, y: metricsTopY + rowHeight + rowGap });
   } else {
-    const colWidth = contentWidth / metrics.length;
-    metrics.forEach((metric, index) => {
-      const cellX = padX + index * colWidth;
-
-      drawTextLine(ctx, metric.label, cellX, metricsTopY, {
-        font: makeFont(600, labelSize),
-        color: palette.labelText,
-        align: "left",
-        palette,
-        maxWidth: colWidth - 20,
-      });
-      drawTextLine(ctx, metric.value, cellX, metricsTopY + labelSize + labelGap, {
-        font: makeFont(800, valueSize),
-        color: palette.primaryText,
-        align: "left",
-        palette,
-        maxWidth: colWidth - 20,
-      });
-    });
+    drawMetricRow(ctx, metrics, { ...rowOpts, y: metricsTopY });
   }
 }
 
@@ -1063,17 +1237,15 @@ function drawDecorativeMapBackdrop(
   ctx.strokeStyle = gridColor;
   ctx.lineWidth = 1.5;
 
-  const cols = 6;
-  const rows = 4;
-  for (let i = 1; i < cols; i += 1) {
-    const gx = x + (width * i) / cols;
+  for (let i = 1; i < 6; i += 1) {
+    const gx = x + (width * i) / 6;
     ctx.beginPath();
     ctx.moveTo(gx, y + inset);
     ctx.lineTo(gx, y + height - inset);
     ctx.stroke();
   }
-  for (let j = 1; j < rows; j += 1) {
-    const gy = y + (height * j) / rows;
+  for (let j = 1; j < 4; j += 1) {
+    const gy = y + (height * j) / 4;
     ctx.beginPath();
     ctx.moveTo(x + inset, gy);
     ctx.lineTo(x + width - inset, gy);
@@ -1082,21 +1254,14 @@ function drawDecorativeMapBackdrop(
 
   ctx.strokeStyle = topoColor;
   ctx.lineWidth = 2;
-  const contourOffsets = [0.22, 0.52, 0.78];
-  for (let i = 0; i < contourOffsets.length; i += 1) {
-    const baseY = y + height * contourOffsets[i];
+  [0.22, 0.52, 0.78].forEach((offset, i) => {
+    const baseY = y + height * offset;
     const lift = (i % 2 === 0 ? -1 : 1) * height * 0.14;
     ctx.beginPath();
     ctx.moveTo(x + inset, baseY);
-    ctx.quadraticCurveTo(
-      x + width * 0.5,
-      baseY + lift,
-      x + width - inset,
-      baseY - lift * 0.45
-    );
+    ctx.quadraticCurveTo(x + width * 0.5, baseY + lift, x + width - inset, baseY - lift * 0.45);
     ctx.stroke();
-  }
-
+  });
   ctx.restore();
 }
 
@@ -1114,6 +1279,7 @@ function renderPhotoFeedCardStrip(
   const kicker = buildKicker(config);
   const titleText = config.showTitle ? config.title.trim() : "";
   const metrics = buildMetrics(config);
+  const visibleAccent = resolveVisibleAccent(config.theme, config.accent);
 
   const kickerSize = 20;
   const titleSize = 38;
@@ -1144,85 +1310,56 @@ function renderPhotoFeedCardStrip(
     shadowOffsetY: 0,
   };
 
-  ctx.save();
-  drawRoundedRectPath(ctx, stripX, stripY, stripWidth, stripHeight, 28);
-  ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.restore();
+  drawRoundedBox(
+    ctx,
+    stripX,
+    stripY,
+    stripWidth,
+    stripHeight,
+    28,
+    "rgba(15, 23, 42, 0.78)",
+    "rgba(255, 255, 255, 0.16)",
+    2
+  );
 
   const routeBoxWidth = hasRoute ? 224 : 0;
-  const routeGap = hasRoute ? 28 : 0;
   const leftX = stripX + padX;
-  const leftWidth = stripWidth - padX * 2 - routeBoxWidth - routeGap;
+  const leftWidth = stripWidth - padX * 2 - (hasRoute ? routeBoxWidth + 28 : 0);
 
-  let cursorY = stripY + padY;
+  const afterHeaderY = drawHeader(ctx, {
+    kicker,
+    title: titleText,
+    x: leftX,
+    y: stripY + padY,
+    maxWidth: leftWidth,
+    align: "left",
+    kickerSize,
+    titleSize,
+    titleWeight: 800,
+    gap: 12,
+    kickerColor: stripPalette.metaText,
+    palette: stripPalette,
+    dotColor: visibleAccent,
+    dotRadius: 6,
+  });
 
-  if (kicker) {
-    const dotColor =
-      normalizeHex(config.accent) === INK_HEX ? "#FC4C02" : config.accent;
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(leftX + 7, cursorY + kickerSize / 2, 6, 0, Math.PI * 2);
-    ctx.fillStyle = dotColor;
-    ctx.fill();
-    ctx.restore();
-
-    drawTextLine(ctx, kicker, leftX + 22, cursorY, {
-      font: makeFont(700, kickerSize),
-      color: stripPalette.metaText,
-      align: "left",
-      palette: stripPalette,
-      maxWidth: leftWidth - 22,
-    });
-    cursorY += kickerSize + (titleText ? 12 : 0);
-  }
-
-  if (titleText) {
-    drawTextLine(ctx, titleText, leftX, cursorY, {
-      font: makeFont(800, titleSize),
-      color: stripPalette.primaryText,
-      align: "left",
-      palette: stripPalette,
-      maxWidth: leftWidth,
-    });
-    cursorY += titleSize;
-  }
-
-  const statsRowHeight = labelSize + 10 + valueSize;
-  const statsTopY = stripY + stripHeight - padY - statsRowHeight;
+  const statsTopY = stripY + stripHeight - padY - (labelSize + 10 + valueSize);
 
   if (hasHeader) {
-    const dividerY = Math.round((cursorY + statsTopY) / 2);
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(leftX, dividerY);
-    ctx.lineTo(leftX + leftWidth, dividerY);
-    ctx.strokeStyle = stripPalette.dividerColor;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.restore();
+    const dividerY = Math.round((afterHeaderY + statsTopY) / 2);
+    drawDividerLine(ctx, leftX, dividerY, leftX + leftWidth, dividerY, stripPalette.dividerColor);
   }
 
-  const colWidth = leftWidth / metrics.length;
-  metrics.forEach((metric, index) => {
-    const cellX = leftX + index * colWidth;
-    drawTextLine(ctx, metric.label, cellX, statsTopY, {
-      font: makeFont(600, labelSize),
-      color: stripPalette.labelText,
-      align: "left",
-      palette: stripPalette,
-      maxWidth: colWidth - 14,
-    });
-    drawTextLine(ctx, metric.value, cellX, statsTopY + labelSize + 10, {
-      font: makeFont(800, valueSize),
-      color: stripPalette.primaryText,
-      align: "left",
-      palette: stripPalette,
-      maxWidth: colWidth - 14,
-    });
+  drawMetricRow(ctx, metrics, {
+    x: leftX,
+    y: statsTopY,
+    width: leftWidth,
+    labelSize,
+    valueSize,
+    minValueSize: 16,
+    labelGap: 10,
+    colGap: 14,
+    palette: stripPalette,
   });
 
   if (hasRoute) {
@@ -1230,37 +1367,67 @@ function renderPhotoFeedCardStrip(
     const routeBoxY = stripY + padY;
     const routeBoxHeight = stripHeight - padY * 2;
 
-    ctx.save();
-    drawRoundedRectPath(
+    drawRoundedBox(
       ctx,
       routeBoxX,
       routeBoxY,
       routeBoxWidth,
       routeBoxHeight,
-      18
+      18,
+      "rgba(255, 255, 255, 0.06)",
+      "rgba(255, 255, 255, 0.14)",
+      1.5
     );
-    ctx.fillStyle = "rgba(255, 255, 255, 0.06)";
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.restore();
-
     drawRouteSilhouette(
       ctx,
       config.coords,
-      {
-        x: routeBoxX,
-        y: routeBoxY,
-        width: routeBoxWidth,
-        height: routeBoxHeight,
-        padding: 16,
-      },
-      config.accent,
+      { x: routeBoxX, y: routeBoxY, width: routeBoxWidth, height: routeBoxHeight, padding: 16 },
+      visibleAccent,
       stripPalette,
       7
     );
   }
+}
+
+function resolveCardSurface(theme: OverlayTheme, accent: string) {
+  if (theme === "light") {
+    return {
+      cardBg: "#FFFFFF",
+      cardBorder: "#E5E7EB",
+      mapBg: "#F3F4F6",
+      mapBorder: "#E5E7EB",
+      gridColor: "rgba(17, 24, 39, 0.055)",
+      topoColor: "rgba(17, 24, 39, 0.045)",
+    };
+  }
+  if (theme === "dark") {
+    return {
+      cardBg: "#18181B",
+      cardBorder: "rgba(255, 255, 255, 0.12)",
+      mapBg: "#0F172A",
+      mapBorder: "rgba(255, 255, 255, 0.1)",
+      gridColor: "rgba(255, 255, 255, 0.055)",
+      topoColor: "rgba(255, 255, 255, 0.045)",
+    };
+  }
+  if (normalizeHex(accent) === INK_HEX) {
+    return {
+      cardBg: "rgba(255, 255, 255, 0.92)",
+      cardBorder: "rgba(17, 24, 39, 0.14)",
+      mapBg: "rgba(17, 24, 39, 0.05)",
+      mapBorder: "rgba(17, 24, 39, 0.1)",
+      gridColor: "rgba(17, 24, 39, 0.06)",
+      topoColor: "rgba(17, 24, 39, 0.045)",
+    };
+  }
+  return {
+    cardBg: "rgba(15, 23, 42, 0.82)",
+    cardBorder: "rgba(255, 255, 255, 0.18)",
+    mapBg: "rgba(255, 255, 255, 0.06)",
+    mapBorder: "rgba(255, 255, 255, 0.12)",
+    gridColor: "rgba(255, 255, 255, 0.06)",
+    topoColor: "rgba(255, 255, 255, 0.05)",
+  };
 }
 
 function renderFeedCardLayout(
@@ -1277,54 +1444,13 @@ function renderFeedCardLayout(
 
   const inset = 48;
   const cardX = inset;
-  const cardY = inset;
   const cardW = width - inset * 2;
-  const cardH = height - inset * 2;
-  const cardRadius = 32;
-  const innerPad = 48;
-  const innerX = cardX + innerPad;
-  const innerW = cardW - innerPad * 2;
-
-  const isInkTransparent =
-    config.theme === "transparent" && normalizeHex(config.accent) === INK_HEX;
-
-  const surface =
-    config.theme === "light"
-      ? {
-          cardBg: "#FFFFFF",
-          cardBorder: "#E5E7EB",
-          mapBg: "#F3F4F6",
-          mapBorder: "#E5E7EB",
-          gridColor: "rgba(17, 24, 39, 0.055)",
-          topoColor: "rgba(17, 24, 39, 0.045)",
-        }
-      : config.theme === "dark"
-        ? {
-            cardBg: "#18181B",
-            cardBorder: "rgba(255, 255, 255, 0.12)",
-            mapBg: "#0F172A",
-            mapBorder: "rgba(255, 255, 255, 0.1)",
-            gridColor: "rgba(255, 255, 255, 0.055)",
-            topoColor: "rgba(255, 255, 255, 0.045)",
-          }
-        : isInkTransparent
-          ? {
-              cardBg: "rgba(255, 255, 255, 0.92)",
-              cardBorder: "rgba(17, 24, 39, 0.14)",
-              mapBg: "rgba(17, 24, 39, 0.05)",
-              mapBorder: "rgba(17, 24, 39, 0.1)",
-              gridColor: "rgba(17, 24, 39, 0.06)",
-              topoColor: "rgba(17, 24, 39, 0.045)",
-            }
-          : {
-              cardBg: "rgba(15, 23, 42, 0.82)",
-              cardBorder: "rgba(255, 255, 255, 0.18)",
-              mapBg: "rgba(255, 255, 255, 0.06)",
-              mapBorder: "rgba(255, 255, 255, 0.12)",
-              gridColor: "rgba(255, 255, 255, 0.06)",
-              topoColor: "rgba(255, 255, 255, 0.05)",
-            };
-
+  const hasRoute = config.showRoute && config.coords.length >= 2;
+  const kicker = buildKicker(config);
+  const titleText = config.showTitle ? config.title.trim() : "";
+  const metrics = buildMetrics(config);
+  const visibleAccent = resolveVisibleAccent(config.theme, config.accent);
+  const surface = resolveCardSurface(config.theme, config.accent);
   const cardPalette: ThemePalette = {
     ...palette,
     shadowColor: "transparent",
@@ -1332,184 +1458,118 @@ function renderFeedCardLayout(
     shadowOffsetY: 0,
   };
 
-  ctx.save();
-  drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, cardRadius);
-  ctx.fillStyle = surface.cardBg;
-  ctx.fill();
-  ctx.strokeStyle = surface.cardBorder;
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  ctx.restore();
+  const innerPad = hasRoute ? 48 : 56;
+  const innerX = cardX + innerPad;
+  const innerW = cardW - innerPad * 2;
+  const kickerSize = hasRoute ? 22 : 24;
+  const titleSize = hasRoute ? 46 : 52;
+  const isStatsOnlyGrid = !hasRoute && metrics.length >= 4;
+  const labelSize = hasRoute ? 20 : 22;
+  const valueSize = hasRoute
+    ? metrics.length >= 4
+      ? 42
+      : 50
+    : isStatsOnlyGrid
+      ? 66
+      : 56;
+  const labelGap = 10;
+  const rowHeight = labelSize + labelGap + valueSize;
+  const rowGap = 40;
+  const headerHeight = measureHeaderHeight(kicker, titleText, kickerSize, titleSize, 14);
 
-  const hasRoute = config.showRoute && config.coords.length >= 2;
-  const kicker = buildKicker(config);
-  const titleText = config.showTitle ? config.title.trim() : "";
-  const metrics = buildMetrics(config);
+  const cardH = hasRoute
+    ? height - inset * 2
+    : innerPad * 2 +
+      headerHeight +
+      (headerHeight > 0 ? 28 : 0) +
+      50 +
+      (isStatsOnlyGrid ? rowHeight * 2 + rowGap : rowHeight);
+  const cardY = hasRoute ? inset : Math.max(inset, Math.round((height - cardH) / 2));
 
-  const kickerSize = 22;
-  const titleSize = 46;
-  const labelSize = 20;
-  const valueSize = metrics.length >= 4 ? 42 : 50;
+  drawRoundedBox(ctx, cardX, cardY, cardW, cardH, 32, surface.cardBg, surface.cardBorder, 2.5);
 
-  let cursorY = cardY + innerPad;
-
-  if (kicker) {
-    const dotRadius = 7;
-    const isLightSurface = config.theme === "light" || isInkTransparent;
-    const dotFill =
-      isLightSurface && normalizeHex(config.accent) === WHITE_HEX
-        ? "#111827"
-        : !isLightSurface && normalizeHex(config.accent) === INK_HEX
-          ? "#FC4C02"
-          : config.accent;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(innerX + dotRadius, cursorY + kickerSize / 2, dotRadius, 0, Math.PI * 2);
-    ctx.fillStyle = dotFill;
-    ctx.fill();
-    ctx.restore();
-
-    drawTextLine(ctx, kicker, innerX + dotRadius * 2 + 12, cursorY, {
-      font: makeFont(700, kickerSize),
-      color: cardPalette.metaText,
-      align: "left",
-      palette: cardPalette,
-      maxWidth: innerW - (dotRadius * 2 + 12),
-    });
-    cursorY += kickerSize + (titleText ? 14 : 0);
-  }
-
-  if (titleText) {
-    drawTextLine(ctx, titleText, innerX, cursorY, {
-      font: makeFont(800, titleSize),
-      color: cardPalette.primaryText,
-      align: "left",
-      palette: cardPalette,
-      maxWidth: innerW,
-    });
-    cursorY += titleSize;
-  }
-
-  if (kicker || titleText) {
-    cursorY += 32;
-  }
-
-  const colWidth = innerW / metrics.length;
-  const statsRowHeight = labelSize + 10 + valueSize;
-
-  metrics.forEach((metric, index) => {
-    const cellX = innerX + index * colWidth;
-    if (index > 0) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(cellX - 14, cursorY + 4);
-      ctx.lineTo(cellX - 14, cursorY + statsRowHeight - 4);
-      ctx.strokeStyle = cardPalette.dividerColor;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    drawTextLine(ctx, metric.label, cellX, cursorY, {
-      font: makeFont(600, labelSize),
-      color: cardPalette.labelText,
-      align: "left",
-      palette: cardPalette,
-      maxWidth: colWidth - 26,
-    });
-    drawTextLine(ctx, metric.value, cellX, cursorY + labelSize + 10, {
-      font: makeFont(800, valueSize),
-      color: cardPalette.primaryText,
-      align: "left",
-      palette: cardPalette,
-      maxWidth: colWidth - 26,
-    });
+  let cursorY = drawHeader(ctx, {
+    kicker,
+    title: titleText,
+    x: innerX,
+    y: cardY + innerPad,
+    maxWidth: innerW,
+    align: "left",
+    kickerSize,
+    titleSize,
+    titleWeight: 800,
+    gap: 14,
+    kickerColor: cardPalette.metaText,
+    palette: cardPalette,
+    dotColor: visibleAccent,
+    dotRadius: 7,
   });
 
-  cursorY += statsRowHeight + 36;
+  if (!hasRoute) {
+    if (headerHeight > 0) cursorY += 28;
+    drawRoundedBox(ctx, innerX, cursorY, 72, 6, 3, visibleAccent);
+    cursorY += 50;
 
-  const mapX = innerX;
-  const mapY = cursorY;
-  const mapW = innerW;
-  const mapH = Math.max(240, cardY + cardH - innerPad - mapY);
-  const mapRadius = 22;
+    const rowOpts = {
+      x: innerX,
+      width: innerW,
+      labelSize,
+      valueSize,
+      minValueSize: isStatsOnlyGrid ? 22 : 20,
+      labelGap,
+      colGap: 28,
+      palette: cardPalette,
+      showDividers: true,
+      dividerInset: 16,
+    };
+    if (isStatsOnlyGrid) {
+      drawMetricRow(ctx, metrics.slice(0, 2), { ...rowOpts, y: cursorY });
+      const midY = cursorY + rowHeight + Math.round(rowGap / 2);
+      drawDividerLine(ctx, innerX, midY, innerX + innerW, midY, cardPalette.dividerColor);
+      drawMetricRow(ctx, metrics.slice(2, 4), { ...rowOpts, y: cursorY + rowHeight + rowGap });
+    } else {
+      drawMetricRow(ctx, metrics, { ...rowOpts, y: cursorY });
+    }
+    return;
+  }
 
-  ctx.save();
-  drawRoundedRectPath(ctx, mapX, mapY, mapW, mapH, mapRadius);
-  ctx.fillStyle = surface.mapBg;
-  ctx.fill();
-  ctx.strokeStyle = surface.mapBorder;
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.restore();
+  if (headerHeight > 0) cursorY += 32;
 
+  cursorY +=
+    drawMetricRow(ctx, metrics, {
+      x: innerX,
+      y: cursorY,
+      width: innerW,
+      labelSize,
+      valueSize,
+      minValueSize: 18,
+      labelGap,
+      colGap: 26,
+      palette: cardPalette,
+      showDividers: true,
+      dividerInset: 14,
+    }) + 36;
+
+  const mapH = Math.max(240, cardY + cardH - innerPad - cursorY);
+  drawRoundedBox(ctx, innerX, cursorY, innerW, mapH, 22, surface.mapBg, surface.mapBorder, 2);
   drawDecorativeMapBackdrop(
     ctx,
-    mapX,
-    mapY,
-    mapW,
+    innerX,
+    cursorY,
+    innerW,
     mapH,
-    mapRadius,
+    22,
     surface.gridColor,
     surface.topoColor
   );
-
-  if (hasRoute) {
-    drawRouteSilhouette(
-      ctx,
-      config.coords,
-      {
-        x: mapX,
-        y: mapY,
-        width: mapW,
-        height: mapH,
-        padding: 36,
-      },
-      config.accent,
-      cardPalette,
-      Math.max(9, Math.round(width * 0.011))
-    );
-  } else {
-    const centerX = mapX + mapW / 2;
-    const centerY = mapY + mapH / 2;
-    const accentBarW = 64;
-    const accentBarH = 6;
-
-    ctx.save();
-    drawRoundedRectPath(
-      ctx,
-      centerX - accentBarW / 2,
-      centerY - 94,
-      accentBarW,
-      accentBarH,
-      3
-    );
-    ctx.fillStyle = config.accent;
-    ctx.fill();
-    ctx.restore();
-
-    drawTextLine(ctx, config.distanceText, centerX, centerY - 64, {
-      font: makeFont(800, 104),
-      color: cardPalette.primaryText,
-      align: "center",
-      palette: cardPalette,
-      maxWidth: mapW - 64,
-    });
-
-    const subline = [config.sportLabel.trim(), config.paceText.trim()]
-      .filter((part) => part.length > 0)
-      .join("  •  ");
-    if (subline) {
-      drawTextLine(ctx, subline, centerX, centerY + 58, {
-        font: makeFont(600, 28),
-        color: cardPalette.labelText,
-        align: "center",
-        palette: cardPalette,
-        maxWidth: mapW - 64,
-      });
-    }
-  }
+  drawRouteSilhouette(
+    ctx,
+    config.coords,
+    { x: innerX, y: cursorY, width: innerW, height: mapH, padding: 36 },
+    visibleAccent,
+    cardPalette,
+    Math.max(9, Math.round(width * 0.011))
+  );
 }
 
 export function renderStatsOverlay(

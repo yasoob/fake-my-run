@@ -475,7 +475,7 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
 
         {canDownload && (
           <p className="text-xs text-gray-500 text-center mt-2">
-            Want a wall poster of this route?{" "}
+            Turn your GPX into a framed wall poster on{" "}
             <a
               href="https://printmaps.yasoob.me/gpx-map-maker/?utm_source=fakemyrun&utm_medium=referral&utm_campaign=export_panel"
               target="_blank"
@@ -487,7 +487,7 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
               }
               className="text-gray-700 underline hover:text-red-500 transition-colors"
             >
-              Print it on PrintMaps →
+              PrintMaps →
             </a>
           </p>
         )}

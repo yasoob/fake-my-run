@@ -10,7 +10,7 @@ import {
 
 const WEB_APP_FEATURE_LIST = [
   "Export GPX 1.1 and Garmin FIT 2.0 activity files",
-  "Transparent Strava-style stats overlay PNG studio (Sticker, 9:16 Story, 1:1 Square)",
+  "Transparent and photo-background Strava-style stats overlay PNG studio (Sticker, 9:16 Story, 1:1 Square, Feed Card)",
   "Multi-sport support for running, cycling, walking, and hiking",
   "Configurable heart rate, cadence, GPS drift, and elevation-adjusted pace",
   "Road snapping and terrain elevation profiles",

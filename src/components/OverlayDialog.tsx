@@ -21,6 +21,9 @@ import {
   type UnitSystem,
 } from "../lib/activity";
 import {
+  DEFAULT_PHOTO_DIM,
+  MAX_PHOTO_DIM,
+  MIN_PHOTO_DIM,
   OVERLAY_ACCENTS,
   exportOverlayPngBlob,
   renderStatsOverlay,
@@ -71,6 +74,10 @@ const DARK_CHECKERBOARD_STYLE: React.CSSProperties = {
   backgroundSize: "16px 16px",
 };
 
+const MAX_PHOTO_EDGE = 2160;
+const PHOTO_LOAD_ERROR =
+  "Could not load that image. Try a JPG, PNG, or WebP photo.";
+
 const OverlayDialog: React.FC<OverlayDialogProps> = ({
   open,
   onOpenChange,
@@ -100,27 +107,32 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
   );
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const photoUrlRef = useRef<string | null>(null);
+  const pendingPhotoUrlRef = useRef<string | null>(null);
   const photoLoadIdRef = useRef<number>(0);
   const [photoImage, setPhotoImage] = useState<OverlayBackgroundImage | null>(
     null
   );
   const [photoName, setPhotoName] = useState<string | null>(null);
-  const [photoDim, setPhotoDim] = useState<number>(35);
+  const [isLoadingPhoto, setIsLoadingPhoto] = useState(false);
+  const [photoDim, setPhotoDim] = useState<number>(() =>
+    Math.round(DEFAULT_PHOTO_DIM * 100)
+  );
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
-  const revokePhotoUrl = () => {
-    if (photoUrlRef.current) {
-      URL.revokeObjectURL(photoUrlRef.current);
-      photoUrlRef.current = null;
+  const revokeUrl = (ref: React.MutableRefObject<string | null>) => {
+    if (ref.current) {
+      URL.revokeObjectURL(ref.current);
+      ref.current = null;
     }
   };
 
   useEffect(() => {
     return () => {
       photoLoadIdRef.current += 1;
-      revokePhotoUrl();
+      revokeUrl(pendingPhotoUrlRef);
+      revokeUrl(photoUrlRef);
     };
   }, []);
 
@@ -133,45 +145,85 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
     e.target.value = "";
     if (!file) return;
 
+    if (file.type && !file.type.startsWith("image/")) {
+      setPhotoError(PHOTO_LOAD_ERROR);
+      return;
+    }
+
     setPhotoError(null);
-    revokePhotoUrl();
+    setIsLoadingPhoto(true);
+    revokeUrl(pendingPhotoUrlRef);
 
     const objectUrl = URL.createObjectURL(file);
-    photoUrlRef.current = objectUrl;
+    pendingPhotoUrlRef.current = objectUrl;
     const loadId = ++photoLoadIdRef.current;
 
     const img = new Image();
     img.onload = () => {
       if (photoLoadIdRef.current !== loadId) {
+        URL.revokeObjectURL(objectUrl);
         return;
       }
-      const width = img.naturalWidth || img.width;
-      const height = img.naturalHeight || img.height;
-      if (width <= 0 || height <= 0) {
-        revokePhotoUrl();
-        setPhotoImage(null);
-        setPhotoName(null);
-        setPhotoError("Could not read image dimensions.");
+      pendingPhotoUrlRef.current = null;
+
+      const naturalWidth = img.naturalWidth || img.width;
+      const naturalHeight = img.naturalHeight || img.height;
+      if (naturalWidth <= 0 || naturalHeight <= 0) {
+        URL.revokeObjectURL(objectUrl);
+        setIsLoadingPhoto(false);
+        setPhotoError(PHOTO_LOAD_ERROR);
         return;
       }
-      setPhotoImage({ source: img, width, height });
+
+      const maxEdge = Math.max(naturalWidth, naturalHeight);
+      const scale = maxEdge > MAX_PHOTO_EDGE ? MAX_PHOTO_EDGE / maxEdge : 1;
+      const targetWidth = Math.max(1, Math.round(naturalWidth * scale));
+      const targetHeight = Math.max(1, Math.round(naturalHeight * scale));
+
+      let nextSource: CanvasImageSource = img;
+      let shouldRevokeNow = false;
+      const offscreen = document.createElement("canvas");
+      offscreen.width = targetWidth;
+      offscreen.height = targetHeight;
+      const offscreenCtx = offscreen.getContext("2d");
+      if (offscreenCtx) {
+        offscreenCtx.drawImage(img, 0, 0, targetWidth, targetHeight);
+        nextSource = offscreen;
+        shouldRevokeNow = true;
+      }
+
+      revokeUrl(photoUrlRef);
+      if (shouldRevokeNow) {
+        URL.revokeObjectURL(objectUrl);
+      } else {
+        photoUrlRef.current = objectUrl;
+      }
+
+      setPhotoImage({
+        source: nextSource,
+        width: targetWidth,
+        height: targetHeight,
+      });
       setPhotoName(file.name);
+      setIsLoadingPhoto(false);
     };
     img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
       if (photoLoadIdRef.current !== loadId) {
         return;
       }
-      revokePhotoUrl();
-      setPhotoImage(null);
-      setPhotoName(null);
-      setPhotoError("Failed to decode image. Please choose another photo.");
+      pendingPhotoUrlRef.current = null;
+      setIsLoadingPhoto(false);
+      setPhotoError(PHOTO_LOAD_ERROR);
     };
     img.src = objectUrl;
   };
 
   const handleRemovePhoto = () => {
     photoLoadIdRef.current += 1;
-    revokePhotoUrl();
+    revokeUrl(pendingPhotoUrlRef);
+    revokeUrl(photoUrlRef);
+    setIsLoadingPhoto(false);
     setPhotoImage(null);
     setPhotoName(null);
     setPhotoError(null);
@@ -249,8 +301,19 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
     renderStatsOverlay(canvasEl, renderConfig);
   }, [open, canvasEl, renderConfig]);
 
+  const isDownloadDisabled =
+    isExporting || isLoadingPhoto || (theme === "photo" && !photoImage);
+
+  const downloadButtonLabel = isExporting
+    ? "Exporting…"
+    : isLoadingPhoto
+      ? "Loading photo…"
+      : theme === "photo" && !photoImage
+        ? "Choose a photo to download"
+        : "Download PNG";
+
   const handleDownloadPng = async () => {
-    if (!canvasEl || isExporting) return;
+    if (!canvasEl || isDownloadDisabled) return;
     setIsExporting(true);
     setExportError(null);
 
@@ -318,7 +381,9 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
               {theme === "transparent"
                 ? "Checkerboard shows transparent PNG background"
                 : theme === "photo"
-                  ? "100% local — your photo never leaves your browser"
+                  ? photoImage
+                    ? "100% local — your photo never leaves your browser"
+                    : "Choose a local photo — processed 100% in your browser"
                   : "Solid background preview"}
             </p>
           </div>
@@ -448,8 +513,8 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
                       </div>
                       <Slider
                         value={[photoDim]}
-                        min={0}
-                        max={75}
+                        min={Math.round(MIN_PHOTO_DIM * 100)}
+                        max={Math.round(MAX_PHOTO_DIM * 100)}
                         step={5}
                         onValueChange={(values) => {
                           if (typeof values[0] === "number") {
@@ -580,11 +645,11 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
             <button
               type="button"
               onClick={handleDownloadPng}
-              disabled={isExporting}
-              className="w-full inline-flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white font-bold py-2.5 px-4 rounded transition-colors hover:cursor-pointer disabled:opacity-60"
+              disabled={isDownloadDisabled}
+              className="w-full inline-flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white font-bold py-2.5 px-4 rounded transition-colors hover:cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-red-500"
             >
               <Download className="w-4 h-4" />
-              {isExporting ? "Exporting PNG…" : "Download PNG"}
+              {downloadButtonLabel}
             </button>
           </div>
         </div>

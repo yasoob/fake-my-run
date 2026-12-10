@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
+  DEFAULT_PHOTO_DIM,
+  MAX_PHOTO_DIM,
+  MIN_PHOTO_DIM,
   OVERLAY_ACCENTS,
   computeCoverCrop,
   exportOverlayPngBlob,
+  fitFontSize,
   getOverlayDimensions,
   projectRouteToBox,
   renderStatsOverlay,
+  resolveVisibleAccent,
   type OverlayRenderConfig,
 } from "../overlayRenderer";
 
@@ -15,6 +20,7 @@ interface RecordedCall {
   fillStyle?: unknown;
   strokeStyle?: unknown;
   shadowColor?: string;
+  font?: string;
 }
 
 interface MockCanvasSetup {
@@ -106,10 +112,13 @@ function createMockCanvas(): MockCanvasSetup {
         args,
         fillStyle: this.fillStyle,
         shadowColor: this.shadowColor,
+        font: this.font,
       });
     },
     measureText(text: string) {
-      return { width: text.length * 14 };
+      const sizeMatch = /(\d+(?:\.\d+)?)px/.exec(this.font);
+      const fontSize = sizeMatch ? Number.parseFloat(sizeMatch[1]) : 24;
+      return { width: text.length * fontSize * 0.58 };
     },
   };
 
@@ -553,6 +562,232 @@ describe("renderStatsOverlay", () => {
           )
         ).toBe(true);
       }
+    }
+  });
+
+  test("4-metric Feed Card shrinks font cleanly instead of truncating long values with ellipsis", () => {
+    const mockImageSource = { tag: "card-photo" } as unknown as CanvasImageSource;
+    const longValues = {
+      distanceText: "100.00 km",
+      paceLabel: "Avg Speed",
+      paceText: "25.8 km/h",
+      durationText: "12:00 /km",
+      elevationText: "1,250 m",
+    };
+
+    for (const theme of ["light", "photo"] as const) {
+      const { canvas, calls } = createMockCanvas();
+      renderStatsOverlay(
+        canvas,
+        createSampleConfig({
+          layout: "card",
+          theme,
+          ...longValues,
+          backgroundImage:
+            theme === "photo"
+              ? { source: mockImageSource, width: 1600, height: 1200 }
+              : null,
+        })
+      );
+
+      const textCalls = calls.filter((c) => c.method === "fillText");
+      const renderedTexts = textCalls.map((c) => String(c.args[0]));
+
+      for (const expectedValue of [
+        longValues.distanceText,
+        longValues.paceText,
+        longValues.durationText,
+        longValues.elevationText,
+      ]) {
+        expect(renderedTexts).toContain(expectedValue);
+        const call = textCalls.find((c) => c.args[0] === expectedValue);
+        expect(call?.args[0]).not.toContain("…");
+        const sizeMatch = /(\d+(?:\.\d+)?)px/.exec(call?.font ?? "");
+        const renderedSize = sizeMatch ? Number.parseFloat(sizeMatch[1]) : 0;
+        const maxSize = theme === "photo" ? 30 : 42;
+        expect(renderedSize).toBeGreaterThanOrEqual(16);
+        expect(renderedSize).toBeLessThan(maxSize);
+      }
+    }
+
+    const { canvas } = createMockCanvas();
+    const ctx = canvas.getContext("2d")!;
+    expect(fitFontSize(ctx, "100.00 km", 800, 42, 16, 150)).toBeLessThan(42);
+    expect(fitFontSize(ctx, "100.00 km", 800, 42, 16, 150)).toBeGreaterThanOrEqual(16);
+  });
+
+  test("resolves contrast-safe accents and kicker colors for Light+#FFFFFF, Dark+#111827, and Photo+#111827", () => {
+    expect(resolveVisibleAccent("light", "#FFFFFF")).toBe("#111827");
+    expect(resolveVisibleAccent("dark", "#111827")).toBe("#FC4C02");
+    expect(resolveVisibleAccent("photo", "#111827")).toBe("#FC4C02");
+    expect(resolveVisibleAccent("transparent", "#111827")).toBe("#111827");
+
+    const mockImageSource = { tag: "photo" } as unknown as CanvasImageSource;
+    const cases: Array<{
+      theme: "light" | "dark" | "photo";
+      accent: string;
+      forbiddenColors: string[];
+      expectedRouteStroke: string;
+    }> = [
+      {
+        theme: "light",
+        accent: "#FFFFFF",
+        forbiddenColors: ["#ffffff", "#f3f4f6"],
+        expectedRouteStroke: "#111827",
+      },
+      {
+        theme: "dark",
+        accent: "#111827",
+        forbiddenColors: ["#111827", "#18181b", "#09090b"],
+        expectedRouteStroke: "#FC4C02",
+      },
+      {
+        theme: "photo",
+        accent: "#111827",
+        forbiddenColors: ["#111827"],
+        expectedRouteStroke: "#FC4C02",
+      },
+    ];
+
+    for (const c of cases) {
+      for (const layout of ["sticker", "card"] as const) {
+        const { canvas, calls } = createMockCanvas();
+        renderStatsOverlay(
+          canvas,
+          createSampleConfig({
+            layout,
+            theme: c.theme,
+            accent: c.accent,
+            backgroundImage:
+              c.theme === "photo"
+                ? { source: mockImageSource, width: 1600, height: 1200 }
+                : null,
+          })
+        );
+
+        const kickerCall = calls.find(
+          (call) =>
+            call.method === "fillText" &&
+            String(call.args[0]).includes("RUN")
+        );
+        expect(kickerCall).toBeDefined();
+        expect(c.forbiddenColors).not.toContain(
+          String(kickerCall?.fillStyle).toLowerCase()
+        );
+
+        const routeStrokes = calls
+          .filter((call) => call.method === "stroke")
+          .map((call) => String(call.strokeStyle));
+        expect(routeStrokes).toContain(c.expectedRouteStroke);
+        expect(
+          routeStrokes.some((s) => c.forbiddenColors.includes(s.toLowerCase()))
+        ).toBe(false);
+      }
+    }
+  });
+
+  test("photo theme clamps photoDim to [MIN_PHOTO_DIM, MAX_PHOTO_DIM] and draws dual top/bottom readability scrims", () => {
+    const mockImageSource = { tag: "bright-photo" } as unknown as CanvasImageSource;
+
+    expect(MIN_PHOTO_DIM).toBe(0.2);
+    expect(MAX_PHOTO_DIM).toBe(0.75);
+    expect(DEFAULT_PHOTO_DIM).toBe(0.45);
+
+    const low = createMockCanvas();
+    renderStatsOverlay(
+      low.canvas,
+      createSampleConfig({
+        layout: "story",
+        theme: "photo",
+        backgroundImage: { source: mockImageSource, width: 1080, height: 1920 },
+        photoDim: 0,
+      })
+    );
+    expect(
+      low.calls.some(
+        (c) => c.method === "fillRect" && c.fillStyle === "rgba(0, 0, 0, 0.2)"
+      )
+    ).toBe(true);
+
+    const gradients = low.calls.filter(
+      (c) => c.method === "createLinearGradient"
+    );
+    expect(gradients).toHaveLength(2);
+    expect(gradients[0].args).toEqual([0, 0, 0, 1920 * 0.38]);
+    expect(gradients[1].args).toEqual([0, 1920 * 0.48, 0, 1920]);
+    expect(low.gradientStops).toContainEqual([0, "rgba(0, 0, 0, 0.42)"]);
+    expect(low.gradientStops).toContainEqual([1, "rgba(0, 0, 0, 0.52)"]);
+
+    const high = createMockCanvas();
+    renderStatsOverlay(
+      high.canvas,
+      createSampleConfig({
+        layout: "story",
+        theme: "photo",
+        backgroundImage: { source: mockImageSource, width: 1080, height: 1920 },
+        photoDim: 0.95,
+      })
+    );
+    expect(
+      high.calls.some(
+        (c) => c.method === "fillRect" && c.fillStyle === "rgba(0, 0, 0, 0.75)"
+      )
+    ).toBe(true);
+
+    const defaultDim = createMockCanvas();
+    renderStatsOverlay(
+      defaultDim.canvas,
+      createSampleConfig({
+        layout: "story",
+        theme: "photo",
+        backgroundImage: { source: mockImageSource, width: 1080, height: 1920 },
+        photoDim: undefined,
+      })
+    );
+    expect(
+      defaultDim.calls.some(
+        (c) => c.method === "fillRect" && c.fillStyle === "rgba(0, 0, 0, 0.45)"
+      )
+    ).toBe(true);
+  });
+
+  test("stats-only Feed Card (coords: []) renders each metric value exactly once without duplicate echo", () => {
+    const mockImageSource = { tag: "card-photo" } as unknown as CanvasImageSource;
+
+    for (const theme of ["light", "dark", "transparent", "photo"] as const) {
+      const { canvas, calls } = createMockCanvas();
+      const config = createSampleConfig({
+        layout: "card",
+        theme,
+        coords: [],
+        showRoute: true,
+        backgroundImage:
+          theme === "photo"
+            ? { source: mockImageSource, width: 1600, height: 1200 }
+            : null,
+      });
+      renderStatsOverlay(canvas, config);
+
+      const renderedTexts = calls
+        .filter((c) => c.method === "fillText")
+        .map((c) => String(c.args[0]));
+
+      for (const value of [
+        config.distanceText,
+        config.paceText,
+        config.durationText,
+        config.elevationText,
+      ]) {
+        const occurrences = renderedTexts.filter((t) => t === value);
+        expect(occurrences).toHaveLength(1);
+      }
+
+      // No duplicate sport+pace subline echo
+      expect(
+        renderedTexts.some(
+          (t) => t.includes(config.sportLabel) && t.includes(config.paceText)
+        )
+      ).toBe(false);
     }
   });
 });

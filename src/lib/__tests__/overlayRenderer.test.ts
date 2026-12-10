@@ -689,7 +689,7 @@ describe("renderStatsOverlay", () => {
   test("photo theme clamps photoDim to [MIN_PHOTO_DIM, MAX_PHOTO_DIM] and draws dual top/bottom readability scrims", () => {
     const mockImageSource = { tag: "bright-photo" } as unknown as CanvasImageSource;
 
-    expect(MIN_PHOTO_DIM).toBe(0.2);
+    expect(MIN_PHOTO_DIM).toBe(0.35);
     expect(MAX_PHOTO_DIM).toBe(0.75);
     expect(DEFAULT_PHOTO_DIM).toBe(0.45);
 
@@ -705,7 +705,7 @@ describe("renderStatsOverlay", () => {
     );
     expect(
       low.calls.some(
-        (c) => c.method === "fillRect" && c.fillStyle === "rgba(0, 0, 0, 0.2)"
+        (c) => c.method === "fillRect" && c.fillStyle === "rgba(0, 0, 0, 0.35)"
       )
     ).toBe(true);
 
@@ -713,10 +713,16 @@ describe("renderStatsOverlay", () => {
       (c) => c.method === "createLinearGradient"
     );
     expect(gradients).toHaveLength(2);
-    expect(gradients[0].args).toEqual([0, 0, 0, 1920 * 0.38]);
-    expect(gradients[1].args).toEqual([0, 1920 * 0.48, 0, 1920]);
+    expect(gradients[0].args).toEqual([0, 0, 0, 1920 * 0.5]);
+    expect(gradients[1].args).toEqual([0, 1920 * 0.5, 0, 1920]);
     expect(low.gradientStops).toContainEqual([0, "rgba(0, 0, 0, 0.42)"]);
     expect(low.gradientStops).toContainEqual([1, "rgba(0, 0, 0, 0.52)"]);
+    expect(
+      low.calls.some(
+        (c) =>
+          c.method === "stroke" && c.strokeStyle === "rgba(0, 0, 0, 0.72)"
+      )
+    ).toBe(true);
 
     const high = createMockCanvas();
     renderStatsOverlay(

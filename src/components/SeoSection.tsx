@@ -32,7 +32,7 @@ export function LanguageSwitcher({ currentPage }: LanguageSwitcherProps) {
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-72 max-h-[min(22rem,var(--radix-popover-content-available-height))] overflow-y-auto p-1.5 bg-white"
+        className="w-80 max-h-[min(22rem,var(--radix-popover-content-available-height))] overflow-y-auto p-1.5 bg-white"
       >
         <nav aria-label="Language selector" className="grid grid-cols-2 gap-0.5">
           {SEO_PAGES.map((target) => {

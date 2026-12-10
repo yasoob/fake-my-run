@@ -91,7 +91,7 @@ const FONT_FAMILY =
 const INK_HEX = "#111827";
 const WHITE_HEX = "#ffffff";
 
-export const MIN_PHOTO_DIM = 0.2;
+export const MIN_PHOTO_DIM = 0.35;
 export const MAX_PHOTO_DIM = 0.75;
 export const DEFAULT_PHOTO_DIM = 0.45;
 
@@ -307,13 +307,13 @@ function resolvePalette(theme: OverlayTheme, accent: string): ThemePalette {
   if (theme === "photo") {
     return {
       primaryText: "#FFFFFF",
-      labelText: "rgba(255, 255, 255, 0.8)",
-      metaText: "rgba(255, 255, 255, 0.9)",
-      dividerColor: "rgba(255, 255, 255, 0.28)",
+      labelText: "rgba(255, 255, 255, 0.92)",
+      metaText: "rgba(255, 255, 255, 0.94)",
+      dividerColor: "rgba(255, 255, 255, 0.32)",
       shadowColor: "rgba(0, 0, 0, 0.55)",
       shadowBlur: 18,
       shadowOffsetY: 3,
-      routeShadowColor: "rgba(0, 0, 0, 0.5)",
+      routeShadowColor: "rgba(0, 0, 0, 0.6)",
       routeShadowBlur: 14,
       routeShadowOffsetY: 3,
       markerContrast: "#111827",
@@ -508,22 +508,23 @@ function drawBackground(
       ctx.fillRect(0, 0, width, height);
 
       if (typeof ctx.createLinearGradient === "function") {
+        const midY = height * 0.5;
         fillVerticalGradient(
           ctx,
           0,
           0,
           width,
-          height * 0.38,
+          midY,
           "rgba(0, 0, 0, 0.42)",
-          "rgba(0, 0, 0, 0)"
+          "rgba(0, 0, 0, 0.22)"
         );
         fillVerticalGradient(
           ctx,
           0,
-          height * 0.48,
+          midY,
           width,
-          height - height * 0.48,
-          "rgba(0, 0, 0, 0)",
+          height - midY,
+          "rgba(0, 0, 0, 0.22)",
           "rgba(0, 0, 0, 0.52)"
         );
       }
@@ -628,7 +629,8 @@ function drawRouteSilhouette(
   box: RouteBox,
   accent: string,
   palette: ThemePalette,
-  strokeWidth: number
+  strokeWidth: number,
+  underlayColor?: string
 ): void {
   if (coords.length < 2) {
     return;
@@ -647,6 +649,24 @@ function drawRouteSilhouette(
   ctx.save();
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
+
+  const tracePath = () => {
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i += 1) {
+      ctx.lineTo(points[i].x, points[i].y);
+    }
+  };
+
+  if (underlayColor) {
+    ctx.lineWidth = strokeWidth + 6;
+    ctx.strokeStyle = underlayColor;
+    ctx.shadowColor = "transparent";
+    ctx.shadowBlur = 0;
+    tracePath();
+    ctx.stroke();
+  }
+
   ctx.lineWidth = strokeWidth;
   ctx.strokeStyle = accent;
   ctx.shadowColor = palette.routeShadowColor;
@@ -654,11 +674,7 @@ function drawRouteSilhouette(
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = palette.routeShadowOffsetY;
 
-  ctx.beginPath();
-  ctx.moveTo(points[0].x, points[0].y);
-  for (let i = 1; i < points.length; i += 1) {
-    ctx.lineTo(points[i].x, points[i].y);
-  }
+  tracePath();
   ctx.stroke();
 
   // Start dot
@@ -1029,7 +1045,8 @@ function renderStickerLayout(
       },
       resolveVisibleAccent(config.theme, config.accent),
       palette,
-      strokeWidth
+      strokeWidth,
+      config.theme === "photo" ? "rgba(0, 0, 0, 0.72)" : undefined
     );
   }
 }
@@ -1111,7 +1128,8 @@ function renderStoryLayout(
       },
       resolveVisibleAccent(config.theme, config.accent),
       palette,
-      strokeWidth
+      strokeWidth,
+      config.theme === "photo" ? "rgba(0, 0, 0, 0.72)" : undefined
     );
   }
 
@@ -1194,7 +1212,8 @@ function renderSquareLayout(
       { x: padX, y: routeTop, width: contentWidth, height: routeHeight, padding: 18 },
       resolveVisibleAccent(config.theme, config.accent),
       palette,
-      Math.max(8, Math.round(width * 0.011))
+      Math.max(8, Math.round(width * 0.011)),
+      config.theme === "photo" ? "rgba(0, 0, 0, 0.72)" : undefined
     );
     drawDividerLine(ctx, padX, metricsTopY - 24, width - padX, metricsTopY - 24, palette.dividerColor, 2);
   }
@@ -1294,7 +1313,13 @@ function renderPhotoFeedCardStrip(
           : 44;
 
   const hasHeader = Boolean(kicker || titleText);
-  const stripHeight = hasHeader ? 332 : 256;
+  const headerHeight = measureHeaderHeight(kicker, titleText, kickerSize, titleSize, 12);
+  const statsHeight = labelSize + 10 + valueSize;
+  const headerStatsGap = hasHeader ? 42 : 0;
+  const stripHeight = Math.max(
+    hasRoute ? 240 : 180,
+    padY * 2 + headerHeight + headerStatsGap + statsHeight
+  );
   const stripX = margin;
   const stripY = height - margin - stripHeight;
   const stripWidth = width - margin * 2;

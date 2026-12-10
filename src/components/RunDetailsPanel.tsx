@@ -475,7 +475,7 @@ const RunDetailsPanel: React.FC<RunDetailsPanelProps> = ({
 
         {canDownload && (
           <p className="text-xs text-gray-500 text-center mt-2">
-            Turn your GPX into a framed wall poster on{" "}
+            Turn your GPX into a printable wall poster on{" "}
             <a
               href="https://printmaps.yasoob.me/gpx-map-maker/?utm_source=fakemyrun&utm_medium=referral&utm_campaign=export_panel"
               target="_blank"

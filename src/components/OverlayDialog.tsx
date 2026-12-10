@@ -166,46 +166,53 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
       }
       pendingPhotoUrlRef.current = null;
 
-      const naturalWidth = img.naturalWidth || img.width;
-      const naturalHeight = img.naturalHeight || img.height;
-      if (naturalWidth <= 0 || naturalHeight <= 0) {
+      try {
+        const naturalWidth = img.naturalWidth || img.width;
+        const naturalHeight = img.naturalHeight || img.height;
+        if (naturalWidth <= 0 || naturalHeight <= 0) {
+          URL.revokeObjectURL(objectUrl);
+          setPhotoError(PHOTO_LOAD_ERROR);
+          return;
+        }
+
+        const maxEdge = Math.max(naturalWidth, naturalHeight);
+        const scale = maxEdge > MAX_PHOTO_EDGE ? MAX_PHOTO_EDGE / maxEdge : 1;
+        const targetWidth = Math.max(1, Math.round(naturalWidth * scale));
+        const targetHeight = Math.max(1, Math.round(naturalHeight * scale));
+
+        let nextSource: CanvasImageSource = img;
+        let shouldRevokeNow = false;
+        const offscreen = document.createElement("canvas");
+        offscreen.width = targetWidth;
+        offscreen.height = targetHeight;
+        const offscreenCtx = offscreen.getContext("2d");
+        if (offscreenCtx) {
+          offscreenCtx.drawImage(img, 0, 0, targetWidth, targetHeight);
+          nextSource = offscreen;
+          shouldRevokeNow = true;
+        }
+
+        revokeUrl(photoUrlRef);
+        if (shouldRevokeNow) {
+          URL.revokeObjectURL(objectUrl);
+        } else {
+          photoUrlRef.current = objectUrl;
+        }
+
+        setPhotoImage({
+          source: nextSource,
+          width: targetWidth,
+          height: targetHeight,
+        });
+        setPhotoName(file.name);
+      } catch {
         URL.revokeObjectURL(objectUrl);
-        setIsLoadingPhoto(false);
         setPhotoError(PHOTO_LOAD_ERROR);
-        return;
+      } finally {
+        if (photoLoadIdRef.current === loadId) {
+          setIsLoadingPhoto(false);
+        }
       }
-
-      const maxEdge = Math.max(naturalWidth, naturalHeight);
-      const scale = maxEdge > MAX_PHOTO_EDGE ? MAX_PHOTO_EDGE / maxEdge : 1;
-      const targetWidth = Math.max(1, Math.round(naturalWidth * scale));
-      const targetHeight = Math.max(1, Math.round(naturalHeight * scale));
-
-      let nextSource: CanvasImageSource = img;
-      let shouldRevokeNow = false;
-      const offscreen = document.createElement("canvas");
-      offscreen.width = targetWidth;
-      offscreen.height = targetHeight;
-      const offscreenCtx = offscreen.getContext("2d");
-      if (offscreenCtx) {
-        offscreenCtx.drawImage(img, 0, 0, targetWidth, targetHeight);
-        nextSource = offscreen;
-        shouldRevokeNow = true;
-      }
-
-      revokeUrl(photoUrlRef);
-      if (shouldRevokeNow) {
-        URL.revokeObjectURL(objectUrl);
-      } else {
-        photoUrlRef.current = objectUrl;
-      }
-
-      setPhotoImage({
-        source: nextSource,
-        width: targetWidth,
-        height: targetHeight,
-      });
-      setPhotoName(file.name);
-      setIsLoadingPhoto(false);
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);

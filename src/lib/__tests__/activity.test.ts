@@ -287,6 +287,455 @@ describe("track simulation", () => {
       expect(pt.cad).toBeUndefined();
     }
   });
+
+  test("negative and positive pacing strategies curve splits while preserving total duration", () => {
+    const evenSegmentsCoords: [number, number][] = Array.from(
+      { length: 21 },
+      (_, i) => [-74.02 + i * 0.001, 40.6941]
+    );
+    const flatElevs = evenSegmentsCoords.map(() => 50);
+    const baseRealism = {
+      ...DEFAULT_REALISM,
+      paceVariability: 0,
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+    };
+
+    const even = simulateTrackPoints(evenSegmentsCoords, flatElevs, start, 5.5, "running", {
+      ...baseRealism,
+      pacingStrategy: "even",
+    });
+    const negative = simulateTrackPoints(evenSegmentsCoords, flatElevs, start, 5.5, "running", {
+      ...baseRealism,
+      pacingStrategy: "negative",
+    });
+    const positive = simulateTrackPoints(evenSegmentsCoords, flatElevs, start, 5.5, "running", {
+      ...baseRealism,
+      pacingStrategy: "positive",
+    });
+
+    const last = evenSegmentsCoords.length - 1;
+    const mid = last / 2;
+
+    // Negative split: starts slower, finishes faster
+    expect(negative[0].paceMinPerKm).toBeGreaterThan(even[0].paceMinPerKm);
+    expect(negative[last].paceMinPerKm).toBeLessThan(even[last].paceMinPerKm);
+    const negFirstHalfMs = negative[mid].time.getTime() - negative[0].time.getTime();
+    const negSecondHalfMs = negative[last].time.getTime() - negative[mid].time.getTime();
+    expect(negFirstHalfMs).toBeGreaterThan(negSecondHalfMs);
+
+    // Positive (fade) split: starts faster, finishes slower
+    expect(positive[0].paceMinPerKm).toBeLessThan(even[0].paceMinPerKm);
+    expect(positive[last].paceMinPerKm).toBeGreaterThan(even[last].paceMinPerKm);
+    const posFirstHalfMs = positive[mid].time.getTime() - positive[0].time.getTime();
+    const posSecondHalfMs = positive[last].time.getTime() - positive[mid].time.getTime();
+    expect(posFirstHalfMs).toBeLessThan(posSecondHalfMs);
+
+    // Total duration stays centered on target average pace
+    const evenDuration = even[last].time.getTime() - start.getTime();
+    const negDuration = negative[last].time.getTime() - start.getTime();
+    const posDuration = positive[last].time.getTime() - start.getTime();
+    expect(Math.abs(negDuration - evenDuration) / evenDuration).toBeLessThan(0.005);
+    expect(Math.abs(posDuration - evenDuration) / evenDuration).toBeLessThan(0.005);
+  });
+
+  test("negative and positive splits hold on a 43-point flat route under default pace variability", () => {
+    const route43: [number, number][] = Array.from({ length: 43 }, (_, i) => [
+      -74.02 + i * 0.001,
+      40.6941,
+    ]);
+    const flatElevs = route43.map(() => 50);
+    const last = route43.length - 1;
+    const mid = last / 2;
+
+    const even = simulateTrackPoints(route43, flatElevs, start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      paceVariability: 10,
+      pacingStrategy: "even",
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+    });
+    const negative = simulateTrackPoints(route43, flatElevs, start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      paceVariability: 10,
+      pacingStrategy: "negative",
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+    });
+    const positive = simulateTrackPoints(route43, flatElevs, start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      paceVariability: 10,
+      pacingStrategy: "positive",
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+    });
+
+    const negFirstHalfMs = negative[mid].time.getTime() - negative[0].time.getTime();
+    const negSecondHalfMs = negative[last].time.getTime() - negative[mid].time.getTime();
+    expect(negSecondHalfMs).toBeLessThan(negFirstHalfMs);
+
+    const posFirstHalfMs = positive[mid].time.getTime() - positive[0].time.getTime();
+    const posSecondHalfMs = positive[last].time.getTime() - positive[mid].time.getTime();
+    expect(posSecondHalfMs).toBeGreaterThan(posFirstHalfMs);
+
+    const evenDuration = even[last].time.getTime() - start.getTime();
+    const negDuration = negative[last].time.getTime() - start.getTime();
+    const posDuration = positive[last].time.getTime() - start.getTime();
+    expect(Math.abs(negDuration - evenDuration) / evenDuration).toBeLessThan(0.02);
+    expect(Math.abs(posDuration - evenDuration) / evenDuration).toBeLessThan(0.02);
+  });
+
+  test("enforces exact distance-interpolated split ratios across straddling segments and bounded uphill climbs", () => {
+    const interpolatedSplitRatio = (
+      points: ReturnType<typeof simulateTrackPoints>
+    ): number => {
+      const totalDist = points[points.length - 1].cumulativeDistanceMeters;
+      const halfDist = totalDist / 2;
+      const startMs = points[0].time.getTime();
+      const endMs = points[points.length - 1].time.getTime();
+
+      let halfMs = endMs;
+      for (let i = 1; i < points.length; i++) {
+        const dPrev = points[i - 1].cumulativeDistanceMeters;
+        const dCurr = points[i].cumulativeDistanceMeters;
+        if (dCurr >= halfDist) {
+          const tPrev = points[i - 1].time.getTime();
+          const tCurr = points[i].time.getTime();
+          const frac = dCurr > dPrev ? (halfDist - dPrev) / (dCurr - dPrev) : 0;
+          halfMs = tPrev + frac * (tCurr - tPrev);
+          break;
+        }
+      }
+
+      const t1 = halfMs - startMs;
+      const t2 = endMs - halfMs;
+      return t2 / t1;
+    };
+
+    // Counterexample 1: long downhill segment straddling the midpoint + steep final climb
+    const straddlingCoords: [number, number][] = [
+      [0, 0],
+      [0.002, 0],
+      [0.014, 0],
+      [0.016, 0],
+    ];
+    const straddlingElevs = [300, 300, 167, 223];
+    const negativePoints = simulateTrackPoints(
+      straddlingCoords,
+      straddlingElevs,
+      start,
+      5.5,
+      "running",
+      {
+        ...DEFAULT_REALISM,
+        paceVariability: 0,
+        pacingStrategy: "negative",
+      }
+    );
+    expect(interpolatedSplitRatio(negativePoints)).toBeLessThanOrEqual(0.94 + 1e-6);
+
+    // Counterexample 2: equal-segment uphill at slow pace (12.0) and high variability (50%)
+    const uphillCoords: [number, number][] = Array.from(
+      { length: 21 },
+      (_, i) => [-74.02 + i * 0.001, 40.6941]
+    );
+    const uphillElevs = uphillCoords.map((_, i) => 50 + i * 10);
+    const positivePoints = simulateTrackPoints(
+      uphillCoords,
+      uphillElevs,
+      start,
+      12.0,
+      "running",
+      {
+        ...DEFAULT_REALISM,
+        paceVariability: 50,
+        pacingStrategy: "positive",
+      }
+    );
+    expect(interpolatedSplitRatio(positivePoints)).toBeGreaterThanOrEqual(
+      1.06 - 1e-6
+    );
+  });
+
+  test("enforces split ratios on 2-point flat routes, 3-point skewed routes, and routes with repeated finish coordinates", () => {
+    const interpolatedSplitRatio = (
+      points: ReturnType<typeof simulateTrackPoints>
+    ): number => {
+      const totalDist = points[points.length - 1].cumulativeDistanceMeters;
+      const halfDist = totalDist / 2;
+      const startMs = points[0].time.getTime();
+      const endMs = points[points.length - 1].time.getTime();
+
+      let halfMs = endMs;
+      for (let i = 1; i < points.length; i++) {
+        const dPrev = points[i - 1].cumulativeDistanceMeters;
+        const dCurr = points[i].cumulativeDistanceMeters;
+        if (dCurr >= halfDist) {
+          const tPrev = points[i - 1].time.getTime();
+          const tCurr = points[i].time.getTime();
+          const frac = dCurr > dPrev ? (halfDist - dPrev) / (dCurr - dPrev) : 0;
+          halfMs = tPrev + frac * (tCurr - tPrev);
+          break;
+        }
+      }
+
+      const t1 = halfMs - startMs;
+      const t2 = endMs - halfMs;
+      return t2 / t1;
+    };
+
+    const twoPointCoords: [number, number][] = [
+      [0, 0],
+      [0.018, 0],
+    ];
+    const twoPointElevs = [50, 50];
+    const twoPointNeg = simulateTrackPoints(
+      twoPointCoords,
+      twoPointElevs,
+      start,
+      5.5,
+      "running",
+      {
+        ...DEFAULT_REALISM,
+        paceVariability: 0,
+        elevationAdjustedPace: false,
+        gpsJitterMeters: 0,
+        pacingStrategy: "negative",
+      }
+    );
+    const twoPointPos = simulateTrackPoints(
+      twoPointCoords,
+      twoPointElevs,
+      start,
+      5.5,
+      "running",
+      {
+        ...DEFAULT_REALISM,
+        paceVariability: 0,
+        elevationAdjustedPace: false,
+        gpsJitterMeters: 0,
+        pacingStrategy: "positive",
+      }
+    );
+    expect(interpolatedSplitRatio(twoPointNeg)).toBeLessThanOrEqual(0.94 + 1e-6);
+    expect(interpolatedSplitRatio(twoPointPos)).toBeGreaterThanOrEqual(
+      1.06 - 1e-6
+    );
+
+    const skewedThreeCoords: [number, number][] = [
+      [0, 0],
+      [0.0005, 0],
+      [0.016, 0],
+    ];
+    const skewedThreeElevs = [50, 50, 50];
+    const skewedNeg = simulateTrackPoints(
+      skewedThreeCoords,
+      skewedThreeElevs,
+      start,
+      5.5,
+      "running",
+      {
+        ...DEFAULT_REALISM,
+        paceVariability: 0,
+        elevationAdjustedPace: false,
+        gpsJitterMeters: 0,
+        pacingStrategy: "negative",
+      }
+    );
+    const skewedPos = simulateTrackPoints(
+      skewedThreeCoords,
+      skewedThreeElevs,
+      start,
+      5.5,
+      "running",
+      {
+        ...DEFAULT_REALISM,
+        paceVariability: 0,
+        elevationAdjustedPace: false,
+        gpsJitterMeters: 0,
+        pacingStrategy: "positive",
+      }
+    );
+    expect(interpolatedSplitRatio(skewedNeg)).toBeLessThanOrEqual(0.94 + 1e-6);
+    expect(interpolatedSplitRatio(skewedPos)).toBeGreaterThanOrEqual(
+      1.06 - 1e-6
+    );
+
+    // 2 km flat route with 30 repeated finish coordinates (each contributes 1s)
+    const movingCoords: [number, number][] = Array.from(
+      { length: 21 },
+      (_, i) => [i * 0.0009, 0]
+    );
+    const finishCoord = movingCoords[movingCoords.length - 1];
+    const repeatedFinishCoords: [number, number][] = [
+      ...movingCoords,
+      ...Array.from({ length: 30 }, (): [number, number] => [
+        finishCoord[0],
+        finishCoord[1],
+      ]),
+    ];
+    const repeatedFinishElevs = repeatedFinishCoords.map(() => 50);
+    const repeatedFinishNeg = simulateTrackPoints(
+      repeatedFinishCoords,
+      repeatedFinishElevs,
+      start,
+      5.5,
+      "running",
+      {
+        ...DEFAULT_REALISM,
+        paceVariability: 0,
+        elevationAdjustedPace: false,
+        gpsJitterMeters: 0,
+        pacingStrategy: "negative",
+      }
+    );
+    expect(interpolatedSplitRatio(repeatedFinishNeg)).toBeLessThanOrEqual(
+      0.94 + 1e-6
+    );
+  });
+
+  test("preserves shortest great-circle path when inserting split midpoint across the antimeridian", () => {
+    const crossing: [number, number][] = [
+      [179.99, 51.9],
+      [-179.99, 51.9],
+    ];
+    const evenPts = simulateTrackPoints(crossing, [10, 10], start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      paceVariability: 0,
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+      pacingStrategy: "even",
+    });
+    const negPts = simulateTrackPoints(crossing, [10, 10], start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      paceVariability: 0,
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+      pacingStrategy: "negative",
+    });
+    const posPts = simulateTrackPoints(crossing, [10, 10], start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      paceVariability: 0,
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+      pacingStrategy: "positive",
+    });
+
+    const evenDist = evenPts[evenPts.length - 1].cumulativeDistanceMeters;
+    const negDist = negPts[negPts.length - 1].cumulativeDistanceMeters;
+    const posDist = posPts[posPts.length - 1].cumulativeDistanceMeters;
+
+    expect(evenDist).toBeLessThan(1500);
+    expect(Math.abs(negDist - evenDist)).toBeLessThan(1);
+    expect(Math.abs(posDist - evenDist)).toBeLessThan(1);
+    expect(Math.abs(negPts[1].lng)).toBeGreaterThan(179.99);
+
+    // Dateline crossing with default GPS jitter must keep GPX lon within [-180, 180)
+    const jitteredNeg = simulateTrackPoints(crossing, [10, 10], start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      pacingStrategy: "negative",
+    });
+    const gpx = buildActivityGpx(
+      jitteredNeg,
+      { name: "Dateline", description: "", date: start, time: "07:00" },
+      "running"
+    );
+    const lonMatches = [...gpx.matchAll(/lon="([^"]+)"/g)].map((m) => Number(m[1]));
+    expect(lonMatches.length).toBeGreaterThanOrEqual(3);
+    for (const lon of lonMatches) {
+      expect(lon).toBeGreaterThanOrEqual(-180);
+      expect(lon).toBeLessThan(180);
+    }
+  });
+
+  test("handles sub-10cm half-crossing segments without duplicate points or fake 1s pauses, and antipodal endpoints cleanly", () => {
+    const tinyCrossing: [number, number][] = [
+      [0, 0],
+      [0.005, 0],
+      [0.0050005, 0],
+      [0.0100005, 0],
+    ];
+    const pts = simulateTrackPoints(tinyCrossing, [0, 0, 0, 0], start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      paceVariability: 0,
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+      pacingStrategy: "negative",
+    });
+    // Inserted midpoint must lie strictly between [0.005, 0] and [0.0050005, 0]
+    expect(pts).toHaveLength(5);
+    expect(pts[2].lng).toBeGreaterThan(0.005);
+    expect(pts[2].lng).toBeLessThan(0.0050005);
+    expect(pts[2].time.getTime() - pts[1].time.getTime()).toBeLessThan(500);
+
+    // Antipodal endpoints (including [0, 8] -> [180, -8] where haversine a can round > 1)
+    for (const pair of [
+      [
+        [14, 0],
+        [-166, 0],
+      ],
+      [
+        [0, 8],
+        [180, -8],
+      ],
+    ] as [number, number][][]) {
+      const antiPts = simulateTrackPoints(pair, [0, 0], start, 5.5, "running", {
+        ...DEFAULT_REALISM,
+        paceVariability: 0,
+        elevationAdjustedPace: false,
+        gpsJitterMeters: 0,
+        pacingStrategy: "negative",
+      });
+      expect(antiPts).toHaveLength(3);
+      const totalAnti = antiPts[2].cumulativeDistanceMeters;
+      expect(Number.isFinite(totalAnti)).toBe(true);
+      expect(Math.abs(antiPts[1].cumulativeDistanceMeters - totalAnti / 2)).toBeLessThan(1000);
+    }
+
+    // Near-antipodal unique arc [0, 0] -> [179.99999, 0] must stay on the eastern hemisphere (~90°E)
+    const nearAnti = simulateTrackPoints(
+      [
+        [0, 0],
+        [179.99999, 0],
+      ],
+      [0, 0],
+      start,
+      5.5,
+      "running",
+      {
+        ...DEFAULT_REALISM,
+        paceVariability: 0,
+        elevationAdjustedPace: false,
+        gpsJitterMeters: 0,
+        pacingStrategy: "negative",
+      }
+    );
+    expect(nearAnti[1].lng).toBeGreaterThan(89);
+    expect(nearAnti[1].lng).toBeLessThan(91);
+
+    // Near-polar short arc [0, 89.99998] -> [179, 89.99998] must preserve great-circle length (~4.45 m)
+    const polarPair: [number, number][] = [
+      [0, 89.99998],
+      [179, 89.99998],
+    ];
+    const polarEven = simulateTrackPoints(polarPair, [0, 0], start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      paceVariability: 0,
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+      pacingStrategy: "even",
+    });
+    const polarNeg = simulateTrackPoints(polarPair, [0, 0], start, 5.5, "running", {
+      ...DEFAULT_REALISM,
+      paceVariability: 0,
+      elevationAdjustedPace: false,
+      gpsJitterMeters: 0,
+      pacingStrategy: "negative",
+    });
+    const polarBaseDist = polarEven[polarEven.length - 1].cumulativeDistanceMeters;
+    const polarSplitDist = polarNeg[polarNeg.length - 1].cumulativeDistanceMeters;
+    expect(Math.abs(polarSplitDist - polarBaseDist)).toBeLessThan(0.05);
+  });
 });
 
 describe("GPX generation and parsing roundtrip", () => {

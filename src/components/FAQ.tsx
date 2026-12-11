@@ -23,7 +23,7 @@ export function FAQ({
         <h2 className="text-3xl font-bold text-center text-gray-900 mb-2">
           {heading}
         </h2>
-        <p className="text-center text-gray-500 mb-10">{subtitle}</p>
+        <p className="text-center text-gray-600 mb-10">{subtitle}</p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-16">
           <Accordion.Root type="multiple" className="space-y-3">

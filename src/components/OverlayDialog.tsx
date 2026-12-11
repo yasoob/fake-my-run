@@ -384,7 +384,7 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
                 aria-label="Stats overlay preview"
               />
             </div>
-            <p className="text-xs text-gray-500 text-center">
+            <p className="text-xs text-gray-600 text-center">
               {theme === "transparent"
                 ? "Checkerboard shows transparent PNG background"
                 : theme === "photo"
@@ -502,7 +502,7 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
                           onClick={handleRemovePhoto}
                           aria-label="Remove photo"
                           title="Remove photo"
-                          className="p-1 rounded border border-gray-300 bg-white text-gray-500 hover:border-red-400 hover:text-red-600 transition-colors hover:cursor-pointer"
+                          className="min-h-7 min-w-7 inline-flex items-center justify-center p-1 rounded border border-gray-300 bg-white text-gray-600 hover:border-red-400 hover:text-red-600 transition-colors hover:cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -653,7 +653,7 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
               type="button"
               onClick={handleDownloadPng}
               disabled={isDownloadDisabled}
-              className="w-full inline-flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white font-bold py-2.5 px-4 rounded transition-colors hover:cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-red-500"
+              className="w-full inline-flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 px-4 rounded transition-colors hover:cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-red-600"
             >
               <Download className="w-4 h-4" />
               {downloadButtonLabel}

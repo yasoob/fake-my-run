@@ -32,6 +32,7 @@ import {
   chunkWaypoints,
   closeLoop,
   downsampleWaypoints,
+  haversineDistance,
   makeOutAndBack,
   generateCircleCoordinates,
   generateHeartCoordinates,
@@ -39,6 +40,7 @@ import {
 } from "./lib/utils";
 import {
   DEFAULT_REALISM,
+  FIT_DEVICES,
   SPORT_CONFIGS,
   calculateDurationSeconds,
   calculateElevationGain,
@@ -64,6 +66,7 @@ import {
   commitRoute,
   createRouteHistory,
   undoRoute,
+  type ConfirmedSnapAnchor,
   type RouteHistoryState,
   type RouteSnapshot,
 } from "./lib/routeHistory";
@@ -104,6 +107,7 @@ interface AppState {
   realism: RealismSettings;
   drawMode: DrawMode;
   showMarkers: boolean;
+  autoSnapToRoads: boolean;
 }
 
 type AppAction =
@@ -128,6 +132,7 @@ type AppAction =
   | { type: "SET_REALISM"; payload: Partial<RealismSettings> }
   | { type: "SET_DRAW_MODE"; payload: DrawMode }
   | { type: "SET_SHOW_MARKERS"; payload: boolean }
+  | { type: "SET_AUTO_SNAP_TO_ROADS"; payload: boolean }
   | { type: "CLEAR_ALL" };
 
 function createInitialState(): AppState {
@@ -142,9 +147,11 @@ function createInitialState(): AppState {
       ...DEFAULT_REALISM,
       avgHeartRate: sportConfig.defaultHeartRate,
       avgCadence: sportConfig.defaultCadence,
+      fitDevice: sportConfig.defaultFitDevice,
     },
     drawMode: "manual",
     showMarkers: true,
+    autoSnapToRoads: false,
   };
 }
 
@@ -156,16 +163,36 @@ function appReducer(state: AppState, action: AppAction): AppState {
         route: commitRoute(state.route, action.payload, action.recordHistory),
       };
     case "IMPORT_ROUTE": {
+      const prevConfig = SPORT_CONFIGS[state.sport];
       const config = SPORT_CONFIGS[action.payload.sport];
+      const nextFitDevice =
+        state.realism.fitDevice === prevConfig.defaultFitDevice
+          ? config.defaultFitDevice
+          : state.realism.fitDevice;
+      const rawRoute = action.payload.route;
+      const importedRoute: RouteSnapshot = {
+        ...rawRoute,
+        confirmedSnap:
+          rawRoute.confirmedSnap !== undefined
+            ? rawRoute.confirmedSnap
+            : rawRoute.snappedTrack && rawRoute.snappedTrack.length >= 2
+              ? {
+                  waypointCount: rawRoute.waypoints.length,
+                  snappedTrack: rawRoute.snappedTrack,
+                  elevations: rawRoute.elevations,
+                }
+              : null,
+      };
       return {
         ...state,
         sport: action.payload.sport,
         pace: action.payload.pace,
-        route: commitRoute(state.route, action.payload.route),
+        route: commitRoute(state.route, importedRoute),
         realism: {
           ...state.realism,
           avgHeartRate: config.defaultHeartRate,
           avgCadence: config.defaultCadence,
+          fitDevice: nextFitDevice,
         },
       };
     }
@@ -177,7 +204,12 @@ function appReducer(state: AppState, action: AppAction): AppState {
     case "SET_LOADING_ROUTE":
       return { ...state, isLoadingRoute: action.payload };
     case "SET_SPORT": {
+      const prevConfig = SPORT_CONFIGS[state.sport];
       const config = SPORT_CONFIGS[action.payload];
+      const nextFitDevice =
+        state.realism.fitDevice === prevConfig.defaultFitDevice
+          ? config.defaultFitDevice
+          : state.realism.fitDevice;
       return {
         ...state,
         sport: action.payload,
@@ -186,6 +218,7 @@ function appReducer(state: AppState, action: AppAction): AppState {
           ...state.realism,
           avgHeartRate: config.defaultHeartRate,
           avgCadence: config.defaultCadence,
+          fitDevice: nextFitDevice,
         },
       };
     }
@@ -202,6 +235,8 @@ function appReducer(state: AppState, action: AppAction): AppState {
       return { ...state, drawMode: action.payload };
     case "SET_SHOW_MARKERS":
       return { ...state, showMarkers: action.payload };
+    case "SET_AUTO_SNAP_TO_ROADS":
+      return { ...state, autoSnapToRoads: action.payload };
     case "CLEAR_ALL":
       return {
         ...state,
@@ -219,7 +254,9 @@ function App() {
   const gpxInputRef = useRef<HTMLInputElement>(null);
   const alignRef = useRef<{
     controller: AbortController;
-    isManual: boolean;
+    source: "manual" | "auto" | "shape";
+    recordHistory: boolean;
+    sport: SportType;
   } | null>(null);
   const [isMapReady, setIsMapReady] = useState(false);
   const [showTokenDialog, setShowTokenDialog] = useState(false);
@@ -248,6 +285,11 @@ function App() {
     undefined,
     createInitialState
   );
+
+  const routeStateRef = useRef<RouteSnapshot>(state.route.current);
+  routeStateRef.current = state.route.current;
+  const autoSnapToRoadsRef = useRef<boolean>(state.autoSnapToRoads);
+  autoSnapToRoadsRef.current = state.autoSnapToRoads;
 
   const { waypoints, snappedTrack, elevations } = state.route.current;
   const canUndo = state.route.past.length > 0;
@@ -305,22 +347,12 @@ function App() {
           waypoints: nextWaypoints,
           snappedTrack: null,
           elevations: queryElevations(nextWaypoints),
+          confirmedSnap: null,
         },
       });
     },
     [queryElevations]
   );
-
-  const handleSportChange = (nextSport: SportType) => {
-    dispatch({ type: "SET_SPORT", payload: nextSport });
-    setActivityDetails((prev) => {
-      const trimmed = prev.name.trim();
-      if (!trimmed || DEFAULT_ACTIVITY_NAMES.has(trimmed)) {
-        return { ...prev, name: SPORT_CONFIGS[nextSport].defaultName };
-      }
-      return prev;
-    });
-  };
 
   function getSafeFileName() {
     return (
@@ -352,6 +384,7 @@ function App() {
       point_count: activeCoords.length,
       is_aligned: Boolean(snappedTrack),
       pace_variability: state.realism.paceVariability,
+      pacing: state.realism.pacingStrategy,
     });
 
     const startDateTime = combineDateAndTime(
@@ -393,6 +426,9 @@ function App() {
     );
     const activityName =
       activityDetails.name.trim() || SPORT_CONFIGS[state.sport].defaultName;
+    const fitDevice =
+      FIT_DEVICES[state.realism.fitDevice] ??
+      FIT_DEVICES["garmin-forerunner-265"];
     const fitBytes = encodeFitActivity({
       name: activityName,
       sport: state.sport,
@@ -400,6 +436,9 @@ function App() {
       points: simulatedPoints,
       totalDistanceMeters: distance,
       totalAscentMeters: elevation,
+      manufacturerId: fitDevice.manufacturerId,
+      productId: fitDevice.productId,
+      productName: fitDevice.productName,
     });
 
     trackEvent("download_fit", {
@@ -411,6 +450,8 @@ function App() {
       is_aligned: Boolean(snappedTrack),
       include_hr: state.realism.includeHeartRate,
       include_cadence: state.realism.includeCadence,
+      device: state.realism.fitDevice,
+      pacing: state.realism.pacingStrategy,
     });
 
     const blob = new Blob([new Uint8Array(fitBytes)], {
@@ -462,6 +503,14 @@ function App() {
             waypoints: importedWaypoints,
             snappedTrack: parsed.coordinates,
             elevations: importedElevations,
+            confirmedSnap:
+              parsed.coordinates.length >= 2
+                ? {
+                    waypointCount: importedWaypoints.length,
+                    snappedTrack: parsed.coordinates,
+                    elevations: importedElevations,
+                  }
+                : null,
           },
         },
       });
@@ -702,18 +751,39 @@ function App() {
   const alignPathToRoad = useCallback(
     async (
       explicitWaypoints?: [number, number][],
-      options?: { recordHistory?: boolean }
+      options?: {
+        source?: "manual" | "auto" | "shape";
+        recordHistory?: boolean;
+        silentError?: boolean;
+        anchor?: ConfirmedSnapAnchor;
+        allWaypoints?: [number, number][];
+        sport?: SportType;
+        mapboxProfile?: "walking" | "cycling";
+      }
     ) => {
-      const targetWaypoints = explicitWaypoints ?? waypoints;
+      const targetWaypoints = explicitWaypoints ?? routeStateRef.current.waypoints;
       if (!Array.isArray(targetWaypoints) || targetWaypoints.length < 2) return;
 
+      const source = options?.source ?? "manual";
       const recordHistory = options?.recordHistory ?? true;
+      const silentError = options?.silentError ?? false;
+      const anchor = options?.anchor;
+      const committedWaypoints = options?.allWaypoints ?? targetWaypoints;
+      const alignSport = options?.sport ?? state.sport;
+      const profile =
+        options?.mapboxProfile ?? SPORT_CONFIGS[alignSport].mapboxProfile;
+
       alignRef.current?.controller.abort();
       const controller = new AbortController();
-      alignRef.current = { controller, isManual: recordHistory };
+      const activeAlign = {
+        controller,
+        source,
+        recordHistory,
+        sport: alignSport,
+      };
+      alignRef.current = activeAlign;
 
       const chunks = chunkWaypoints(targetWaypoints, 25);
-      const profile = SPORT_CONFIGS[state.sport].mapboxProfile;
 
       trackEvent("align_path_to_road", {
         points: targetWaypoints.length,
@@ -723,7 +793,7 @@ function App() {
 
       dispatch({ type: "SET_LOADING_ROUTE", payload: true });
       try {
-        const stitchedCoords: [number, number][] = [];
+        const snappedCoords: [number, number][] = [];
 
         for (let i = 0; i < chunks.length; i++) {
           const chunk = chunks[i];
@@ -757,23 +827,65 @@ function App() {
             );
           }
 
-          // Avoid duplicating the shared seam point between overlapping chunks
-          if (i === 0) {
-            stitchedCoords.push(...chunkCoords);
+          if (snappedCoords.length === 0) {
+            snappedCoords.push(...chunkCoords);
           } else {
-            stitchedCoords.push(...chunkCoords.slice(1));
+            const chunkSeamDist = haversineDistance(
+              snappedCoords[snappedCoords.length - 1],
+              chunkCoords[0]
+            );
+            snappedCoords.push(
+              ...(chunkSeamDist < 1 ? chunkCoords.slice(1) : chunkCoords)
+            );
           }
         }
 
         if (controller.signal.aborted) return;
-        const cleanElevs = queryElevations(stitchedCoords);
+
+        let finalTrack: [number, number][];
+        let finalElevations: number[];
+
+        if (anchor) {
+          const suffixElevs = queryElevations(snappedCoords);
+          const seamDist = haversineDistance(
+            anchor.snappedTrack[anchor.snappedTrack.length - 1],
+            snappedCoords[0]
+          );
+          const dropSeam = seamDist < 1;
+          const stitchedSuffixCoords = dropSeam
+            ? snappedCoords.slice(1)
+            : snappedCoords;
+          const stitchedSuffixElevs = dropSeam
+            ? suffixElevs.slice(1)
+            : suffixElevs;
+
+          finalTrack = [...anchor.snappedTrack, ...stitchedSuffixCoords];
+          if (
+            anchor.elevations.length === anchor.snappedTrack.length &&
+            suffixElevs.length === snappedCoords.length
+          ) {
+            finalElevations = [...anchor.elevations, ...stitchedSuffixElevs];
+          } else {
+            finalElevations = queryElevations(finalTrack);
+          }
+        } else {
+          finalTrack = snappedCoords;
+          finalElevations = queryElevations(finalTrack);
+        }
+
+        const confirmedSnap: ConfirmedSnapAnchor = {
+          waypointCount: committedWaypoints.length,
+          snappedTrack: finalTrack,
+          elevations: finalElevations,
+        };
 
         dispatch({
           type: "COMMIT_ROUTE",
           payload: {
-            waypoints: targetWaypoints,
-            snappedTrack: stitchedCoords,
-            elevations: cleanElevs,
+            waypoints: committedWaypoints,
+            snappedTrack: finalTrack,
+            elevations: finalElevations,
+            confirmedSnap,
           },
           recordHistory,
         });
@@ -783,15 +895,19 @@ function App() {
         const errorReason: AlignErrorReason =
           err instanceof AlignRouteError ? err.reason : "network_error";
         trackEvent("align_path_error", { error_reason: errorReason });
-        setMapError("Failed to connect to routing service. Please try again.");
+        if (!silentError) {
+          setMapError(
+            "Failed to connect to routing service. Please try again."
+          );
+        }
       } finally {
-        if (alignRef.current?.controller === controller) {
+        if (alignRef.current === activeAlign) {
           alignRef.current = null;
           dispatch({ type: "SET_LOADING_ROUTE", payload: false });
         }
       }
     },
-    [waypoints, state.sport, accessToken, queryElevations]
+    [state.sport, accessToken, queryElevations]
   );
 
   const handleMapClick = useCallback(
@@ -805,7 +921,68 @@ function App() {
       cancelPendingAlign();
 
       if (state.drawMode === "manual") {
-        commitWaypoints([...waypoints, lngLat]);
+        const current = routeStateRef.current;
+        const nextWaypoints: [number, number][] = [...current.waypoints, lngLat];
+        const anchor: ConfirmedSnapAnchor | null =
+          current.confirmedSnap ??
+          (current.snappedTrack && current.snappedTrack.length >= 2
+            ? {
+                waypointCount: current.waypoints.length,
+                snappedTrack: current.snappedTrack,
+                elevations: current.elevations,
+              }
+            : null);
+
+        if (
+          anchor &&
+          anchor.waypointCount >= 1 &&
+          anchor.waypointCount < nextWaypoints.length
+        ) {
+          const unsnappedTail = nextWaypoints.slice(anchor.waypointCount);
+          const tailElevs = queryElevations(unsnappedTail);
+          const resolvedTailElevs =
+            tailElevs.length === unsnappedTail.length
+              ? tailElevs
+              : new Array<number>(unsnappedTail.length).fill(0);
+          const provisionalTrack = [...anchor.snappedTrack, ...unsnappedTail];
+          const provisionalElevs =
+            anchor.elevations.length === anchor.snappedTrack.length
+              ? [...anchor.elevations, ...resolvedTailElevs]
+              : queryElevations(provisionalTrack);
+
+          dispatch({
+            type: "COMMIT_ROUTE",
+            payload: {
+              waypoints: nextWaypoints,
+              snappedTrack: provisionalTrack,
+              elevations: provisionalElevs,
+              confirmedSnap: anchor,
+            },
+          });
+
+          if (autoSnapToRoadsRef.current && nextWaypoints.length >= 2) {
+            const suffixWaypoints: [number, number][] = [
+              anchor.snappedTrack[anchor.snappedTrack.length - 1],
+              ...unsnappedTail,
+            ];
+            await alignPathToRoad(suffixWaypoints, {
+              source: "auto",
+              recordHistory: false,
+              silentError: true,
+              anchor,
+              allWaypoints: nextWaypoints,
+            });
+          }
+        } else {
+          commitWaypoints(nextWaypoints);
+          if (autoSnapToRoadsRef.current && nextWaypoints.length >= 2) {
+            await alignPathToRoad(nextWaypoints, {
+              source: "auto",
+              recordHistory: false,
+              silentError: true,
+            });
+          }
+        }
       } else {
         let shapeCoords: [number, number][];
         if (state.drawMode === "circle") {
@@ -827,16 +1004,19 @@ function App() {
         }
 
         commitWaypoints(shapeCoords);
-        await alignPathToRoad(shapeCoords, { recordHistory: false });
+        await alignPathToRoad(shapeCoords, {
+          source: "shape",
+          recordHistory: false,
+        });
       }
     },
     [
-      waypoints,
       state.drawMode,
       targetDistanceKm,
       alignPathToRoad,
       commitWaypoints,
       cancelPendingAlign,
+      queryElevations,
     ]
   );
 
@@ -876,13 +1056,82 @@ function App() {
     setTargetDistanceKm(null);
   };
 
-  const handleUndo = () => {
-    if (alignRef.current?.isManual) {
+  const handleSportChange = (nextSport: SportType) => {
+    const nextProfile = SPORT_CONFIGS[nextSport].mapboxProfile;
+    const profileChanged =
+      nextProfile !== SPORT_CONFIGS[state.sport].mapboxProfile;
+
+    dispatch({ type: "SET_SPORT", payload: nextSport });
+    setActivityDetails((prev) => {
+      const trimmed = prev.name.trim();
+      if (!trimmed || DEFAULT_ACTIVITY_NAMES.has(trimmed)) {
+        return { ...prev, name: SPORT_CONFIGS[nextSport].defaultName };
+      }
+      return prev;
+    });
+
+    const pending = alignRef.current;
+    if (
+      pending &&
+      (profileChanged ||
+        nextProfile !== SPORT_CONFIGS[pending.sport].mapboxProfile)
+    ) {
       cancelPendingAlign();
-      return;
+
+      const current = routeStateRef.current;
+      if (current.waypoints.length >= 2) {
+        if (pending.source === "auto") {
+          if (autoSnapToRoadsRef.current) {
+            const anchor = current.confirmedSnap;
+            if (
+              anchor &&
+              anchor.waypointCount >= 1 &&
+              anchor.waypointCount < current.waypoints.length
+            ) {
+              const suffixWaypoints: [number, number][] = [
+                anchor.snappedTrack[anchor.snappedTrack.length - 1],
+                ...current.waypoints.slice(anchor.waypointCount),
+              ];
+              void alignPathToRoad(suffixWaypoints, {
+                source: "auto",
+                recordHistory: pending.recordHistory,
+                silentError: !pending.recordHistory,
+                anchor,
+                allWaypoints: current.waypoints,
+                sport: nextSport,
+                mapboxProfile: nextProfile,
+              });
+            } else {
+              void alignPathToRoad(current.waypoints, {
+                source: "auto",
+                recordHistory: pending.recordHistory,
+                silentError: !pending.recordHistory,
+                sport: nextSport,
+                mapboxProfile: nextProfile,
+              });
+            }
+          }
+        } else {
+          void alignPathToRoad(current.waypoints, {
+            source: pending.source,
+            recordHistory: pending.recordHistory,
+            sport: nextSport,
+            mapboxProfile: nextProfile,
+          });
+        }
+      }
+    }
+  };
+
+  const handleUndo = () => {
+    if (alignRef.current) {
+      const wasStandaloneAlign = alignRef.current.recordHistory;
+      cancelPendingAlign();
+      if (wasStandaloneAlign) {
+        return;
+      }
     }
     if (!canUndo) return;
-    cancelPendingAlign();
     trackEvent("undo_waypoint");
     dispatch({ type: "UNDO_ROUTE" });
   };
@@ -910,9 +1159,48 @@ function App() {
     dispatch({ type: "CLEAR_ALL" });
   };
 
+  const handleAutoSnapToRoadsChange = (enabled: boolean) => {
+    autoSnapToRoadsRef.current = enabled;
+    dispatch({ type: "SET_AUTO_SNAP_TO_ROADS", payload: enabled });
+    if (!enabled) {
+      if (alignRef.current?.source === "auto") {
+        cancelPendingAlign();
+      }
+      return;
+    }
+    if (alignRef.current !== null) {
+      return;
+    }
+    const current = routeStateRef.current;
+    if (current.waypoints.length >= 2) {
+      const anchor = current.confirmedSnap;
+      if (
+        anchor &&
+        anchor.waypointCount >= 1 &&
+        anchor.waypointCount < current.waypoints.length
+      ) {
+        const suffixWaypoints: [number, number][] = [
+          anchor.snappedTrack[anchor.snappedTrack.length - 1],
+          ...current.waypoints.slice(anchor.waypointCount),
+        ];
+        void alignPathToRoad(suffixWaypoints, {
+          source: "auto",
+          recordHistory: true,
+          anchor,
+          allWaypoints: current.waypoints,
+        });
+      } else if (!current.snappedTrack) {
+        void alignPathToRoad(current.waypoints, {
+          source: "auto",
+          recordHistory: true,
+        });
+      }
+    }
+  };
+
   return (
     <>
-      <div className="w-full flex items-center justify-between px-4 py-3 bg-red-500 text-white shadow-md gap-3">
+      <header className="w-full flex items-center justify-between px-4 py-3 bg-red-600 text-white shadow-md gap-3">
         <div className="flex items-center gap-2.5">
           {seoPage.slug === "" ? (
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
@@ -926,7 +1214,7 @@ function App() {
               Fake My Run
             </a>
           )}
-          <span className="hidden sm:inline-flex items-center rounded-full bg-white/15 border border-white/25 px-2.5 py-0.5 text-xs font-medium text-white">
+          <span className="hidden sm:inline-flex items-center rounded-full bg-red-700 border border-white/25 px-2.5 py-0.5 text-xs font-medium text-white">
             100% Free
           </span>
         </div>
@@ -937,15 +1225,15 @@ function App() {
           <div
             role="group"
             aria-label="Distance units"
-            className="inline-flex items-center rounded-full bg-red-600/80 p-0.5 border border-white/20 text-xs font-semibold"
+            className="inline-flex items-center rounded-full bg-red-700 p-0.5 border border-white/25 text-xs font-semibold"
           >
             <button
               type="button"
               onClick={() => handleUnitsToggle("metric")}
-              className={`px-2.5 py-1 rounded-full transition-colors hover:cursor-pointer ${
+              className={`min-h-7 min-w-7 px-2.5 py-1 rounded-full transition-colors hover:cursor-pointer ${
                 state.units === "metric"
-                  ? "bg-white text-red-600 shadow-sm"
-                  : "text-white/90 hover:text-white"
+                  ? "bg-white text-red-700 shadow-sm"
+                  : "text-white hover:bg-red-800/60"
               }`}
             >
               km
@@ -953,10 +1241,10 @@ function App() {
             <button
               type="button"
               onClick={() => handleUnitsToggle("imperial")}
-              className={`px-2.5 py-1 rounded-full transition-colors hover:cursor-pointer ${
+              className={`min-h-7 min-w-7 px-2.5 py-1 rounded-full transition-colors hover:cursor-pointer ${
                 state.units === "imperial"
-                  ? "bg-white text-red-600 shadow-sm"
-                  : "text-white/90 hover:text-white"
+                  ? "bg-white text-red-700 shadow-sm"
+                  : "text-white hover:bg-red-800/60"
               }`}
             >
               mi
@@ -966,7 +1254,7 @@ function App() {
           <button
             type="button"
             onClick={() => setShowTokenDialog(true)}
-            className="p-2 hover:bg-red-600 rounded-full transition-colors hover:cursor-pointer"
+            className="p-2 hover:bg-red-700 rounded-full transition-colors hover:cursor-pointer"
             title="Set Mapbox Access Token"
             aria-label="Set Mapbox Access Token"
           >
@@ -980,7 +1268,7 @@ function App() {
             href="https://github.com/yasoob/fake-my-run"
             target="_blank"
             rel="noopener noreferrer"
-            className="p-2 hover:bg-red-600 rounded-full transition-colors hover:cursor-pointer"
+            className="p-2 hover:bg-red-700 rounded-full transition-colors hover:cursor-pointer"
             title="View on GitHub"
           >
             <img
@@ -990,7 +1278,7 @@ function App() {
             />
           </a>
         </div>
-      </div>
+      </header>
 
       <TokenDialog
         isOpen={showTokenDialog}
@@ -1002,7 +1290,7 @@ function App() {
 
       {seoPage.slug !== "" && <SeoContextBanner page={seoPage} />}
 
-      <div className="grid grid-cols-12 min-h-screen">
+      <main className="grid grid-cols-12 min-h-screen">
         <div className="col-span-12 md:col-span-8 md:col-start-1 md:row-start-1 relative">
           <div className="h-[400px] md:h-[800px] w-full relative">
             <div className="absolute top-2 left-2 z-30 w-[calc(100%-1rem-39px)] flex gap-2">
@@ -1015,7 +1303,7 @@ function App() {
               <button
                 type="button"
                 onClick={clearMarkers}
-                className="bg-red-500 text-white px-3 rounded hover:bg-red-600 hover:cursor-pointer"
+                className="bg-red-600 text-white px-3 rounded hover:bg-red-700 hover:cursor-pointer font-medium"
               >
                 Clear
               </button>
@@ -1042,7 +1330,7 @@ function App() {
                         <button
                           type="button"
                           onClick={() => setShowTokenDialog(true)}
-                          className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600 hover:cursor-pointer"
+                          className="bg-red-600 text-white px-4 py-2 rounded hover:bg-red-700 hover:cursor-pointer"
                         >
                           Update Access Token
                         </button>
@@ -1067,7 +1355,7 @@ function App() {
                   type="button"
                   onClick={() => setImportFeedback(null)}
                   aria-label="Dismiss message"
-                  className="text-gray-400 hover:text-gray-700 hover:cursor-pointer shrink-0"
+                  className="min-h-7 min-w-7 inline-flex items-center justify-center rounded-full text-gray-600 hover:text-gray-900 hover:bg-gray-100 hover:cursor-pointer shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1111,7 +1399,7 @@ function App() {
                       type="button"
                       onClick={() => alignPathToRoad()}
                       disabled={state.isLoadingRoute}
-                      className="bg-red-500 text-white px-4 py-2 rounded shadow-md text-sm font-medium hover:bg-red-600 hover:cursor-pointer disabled:opacity-60"
+                      className="bg-red-600 text-white px-4 py-2 rounded shadow-md text-sm font-medium hover:bg-red-700 hover:cursor-pointer disabled:opacity-60"
                     >
                       {state.isLoadingRoute
                         ? "Aligning…"
@@ -1126,6 +1414,7 @@ function App() {
               <input
                 ref={gpxInputRef}
                 type="file"
+                aria-label="Import GPX file"
                 accept=".gpx,application/gpx+xml,text/xml"
                 className="hidden"
                 onChange={handleGpxFileChange}
@@ -1136,7 +1425,7 @@ function App() {
                 className="inline-flex items-center gap-1.5 rounded-full bg-white text-gray-800 border border-gray-300 px-3.5 py-2 shadow-md text-sm font-medium hover:bg-gray-50 hover:cursor-pointer"
                 title="Import an existing GPX file to edit"
               >
-                <Upload className="w-4 h-4 text-red-500" />
+                <Upload className="w-4 h-4 text-red-600" />
                 Import GPX
               </button>
             </div>
@@ -1158,6 +1447,8 @@ function App() {
             onShowMarkersChange={(show) =>
               dispatch({ type: "SET_SHOW_MARKERS", payload: show })
             }
+            autoSnapToRoads={state.autoSnapToRoads}
+            onAutoSnapToRoadsChange={handleAutoSnapToRoadsChange}
           />
           <RunDetailsPanel
             sport={state.sport}
@@ -1181,25 +1472,32 @@ function App() {
         </div>
 
         <div className="col-span-12 md:col-span-8 md:col-start-1 md:row-start-2">
-          <Suspense
-            fallback={
-              <div className="w-full p-6 text-center text-sm text-gray-500 bg-white">
-                Loading elevation &amp; pace charts…
-              </div>
-            }
-          >
-            <ProfileCharts
-              coords={activeCoords}
-              pace={state.pace}
-              paceVariability={state.realism.paceVariability}
-              distanceTotal={distance}
-              elevations={elevations}
-              units={state.units}
-              sport={state.sport}
-            />
-          </Suspense>
+          {activeCoords.length < 2 ? (
+            <div className="bg-white border-t border-gray-100 p-6 text-center text-sm text-gray-600">
+              Tap at least 2 points on the map (or import a GPX) to view live
+              pace and elevation charts.
+            </div>
+          ) : (
+            <Suspense
+              fallback={
+                <div className="w-full p-6 text-center text-sm text-gray-600 bg-white">
+                  Loading elevation &amp; pace charts…
+                </div>
+              }
+            >
+              <ProfileCharts
+                coords={activeCoords}
+                pace={state.pace}
+                realism={state.realism}
+                distanceTotal={distance}
+                elevations={elevations}
+                units={state.units}
+                sport={state.sport}
+              />
+            </Suspense>
+          )}
         </div>
-      </div>
+      </main>
 
       {showOverlayDialog && (
         <Suspense fallback={null}>

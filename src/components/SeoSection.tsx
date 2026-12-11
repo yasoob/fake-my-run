@@ -22,8 +22,8 @@ export function LanguageSwitcher({ currentPage }: LanguageSwitcherProps) {
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`Language: ${currentPage.langLabel}`}
-          className="inline-flex items-center gap-1 rounded-full bg-red-600/80 hover:bg-red-600 px-2.5 py-1 border border-white/20 text-xs font-semibold text-white transition-colors hover:cursor-pointer"
+          aria-label={`${currentPage.lang.toUpperCase()} — Change language (${currentPage.langLabel})`}
+          className="inline-flex items-center gap-1 min-h-7 rounded-full bg-red-700 hover:bg-red-800 px-2.5 py-1.5 border border-white/25 text-xs font-semibold text-white transition-colors hover:cursor-pointer"
         >
           <Globe className="w-3.5 h-3.5" />
           <span className="uppercase">{currentPage.lang}</span>
@@ -113,7 +113,7 @@ export function SeoSection({ page }: SeoSectionProps) {
                 <div className="flex items-center gap-3">
                   <span
                     aria-hidden="true"
-                    className="w-7 h-7 rounded-full bg-red-500 text-white text-sm font-bold flex items-center justify-center shrink-0"
+                    className="w-7 h-7 rounded-full bg-red-600 text-white text-sm font-bold flex items-center justify-center shrink-0"
                   >
                     {index + 1}
                   </span>
@@ -133,28 +133,28 @@ export function SeoSection({ page }: SeoSectionProps) {
       <FAQ items={page.faqs} />
 
       <footer className="w-full bg-gray-50 border-t border-gray-200 py-6 px-4">
-        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-500">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-600">
           <p>
             Fake My Run — 100% free browser-based GPX, FIT &amp; Strava stats
             overlay generator.
           </p>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <a
-              href="https://printmaps.yasoob.me/gpx-map-maker/?utm_source=fakemyrun&utm_medium=referral&utm_campaign=footer_link"
+              href="https://printmapstudio.com/gpx-map-maker/?utm_source=fakemyrun&utm_medium=referral&utm_campaign=footer_link"
               target="_blank"
               rel="noopener noreferrer"
               onClick={() =>
                 trackEvent("click_printmaps_promo", { placement: "footer" })
               }
-              className="text-gray-600 hover:text-red-600 font-medium"
+              className="inline-flex items-center min-h-7 text-gray-700 hover:text-red-600 font-medium"
             >
-              Printable Map Posters
+              Print Map Studio
             </a>
             <a
               href="https://github.com/yasoob/fake-my-run"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-gray-600 hover:text-red-600 font-medium"
+              className="inline-flex items-center min-h-7 text-gray-700 hover:text-red-600 font-medium"
             >
               Open Source on GitHub
             </a>

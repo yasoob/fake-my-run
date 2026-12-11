@@ -1,7 +1,14 @@
+export interface ConfirmedSnapAnchor {
+  waypointCount: number;
+  snappedTrack: [number, number][];
+  elevations: number[];
+}
+
 export interface RouteSnapshot {
   waypoints: [number, number][];
   snappedTrack: [number, number][] | null;
   elevations: number[];
+  confirmedSnap?: ConfirmedSnapAnchor | null;
 }
 
 export interface RouteHistoryState {
@@ -15,6 +22,7 @@ export const EMPTY_ROUTE: RouteSnapshot = {
   waypoints: [],
   snappedTrack: null,
   elevations: [],
+  confirmedSnap: null,
 };
 
 function coordsEqual(
@@ -29,6 +37,47 @@ function coordsEqual(
   return true;
 }
 
+function numbersEqual(a: number[], b: number[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+function confirmedSnapEqual(
+  a: ConfirmedSnapAnchor | null | undefined,
+  b: ConfirmedSnapAnchor | null | undefined
+): boolean {
+  const normA = a ?? null;
+  const normB = b ?? null;
+  if (normA === normB) return true;
+  if (!normA || !normB) return false;
+  return (
+    normA.waypointCount === normB.waypointCount &&
+    coordsEqual(normA.snappedTrack, normB.snappedTrack) &&
+    numbersEqual(normA.elevations, normB.elevations)
+  );
+}
+
+function normalizeSnapshot(snapshot: RouteSnapshot): RouteSnapshot {
+  return {
+    waypoints: snapshot.waypoints,
+    snappedTrack: snapshot.snappedTrack,
+    elevations: snapshot.elevations,
+    confirmedSnap: snapshot.confirmedSnap ?? null,
+  };
+}
+
+function snapshotsEqual(a: RouteSnapshot, b: RouteSnapshot): boolean {
+  return (
+    coordsEqual(a.waypoints, b.waypoints) &&
+    coordsEqual(a.snappedTrack, b.snappedTrack) &&
+    confirmedSnapEqual(a.confirmedSnap, b.confirmedSnap)
+  );
+}
+
 export function createRouteHistory(): RouteHistoryState {
   return { current: EMPTY_ROUTE, past: [] };
 }
@@ -38,20 +87,19 @@ export function commitRoute(
   next: RouteSnapshot,
   recordHistory: boolean = true
 ): RouteHistoryState {
+  const normalized = normalizeSnapshot(next);
+
   if (!recordHistory) {
-    return { current: next, past: history.past };
+    return { current: normalized, past: history.past };
   }
 
-  if (
-    coordsEqual(history.current.waypoints, next.waypoints) &&
-    coordsEqual(history.current.snappedTrack, next.snappedTrack)
-  ) {
+  if (snapshotsEqual(history.current, normalized)) {
     return history;
   }
 
   const nextPast = [...history.past, history.current];
   return {
-    current: next,
+    current: normalized,
     past:
       nextPast.length > MAX_ROUTE_HISTORY
         ? nextPast.slice(nextPast.length - MAX_ROUTE_HISTORY)

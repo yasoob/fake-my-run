@@ -97,8 +97,15 @@ export function buildActivityGpx(
   lines.push("    <trkseg>");
 
   for (const pt of points) {
+    const safeLat = Math.min(90, Math.max(-90, pt.lat)).toFixed(7);
+    let wrappedLng = ((((pt.lng + 180) % 360) + 360) % 360) - 180;
+    let safeLon = wrappedLng.toFixed(7);
+    if (Number(safeLon) >= 180) {
+      wrappedLng = -180;
+      safeLon = wrappedLng.toFixed(7);
+    }
     lines.push(
-      `      <trkpt lat="${pt.lat.toFixed(7)}" lon="${pt.lng.toFixed(7)}">`
+      `      <trkpt lat="${safeLat}" lon="${safeLon}">`
     );
     lines.push(`        <ele>${pt.ele.toFixed(1)}</ele>`);
     lines.push(`        <time>${pt.time.toISOString()}</time>`);

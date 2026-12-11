@@ -63,7 +63,7 @@ function TokenDialog({
             not be shared with us. Leave blank or reset to use the built-in
             default token. You can get a free token from{" "}
             <a
-              className="text-red-500 underline"
+              className="text-red-600 underline"
               href="https://www.mapbox.com/signup/"
               target="_blank"
               rel="noopener noreferrer"
@@ -75,6 +75,7 @@ function TokenDialog({
         <div className="grid gap-4 py-4">
           <Input
             type="text"
+            aria-label="Mapbox access token"
             value={tempToken}
             onChange={(e) => setTempToken(e.target.value)}
             placeholder="pk.your_token_here"

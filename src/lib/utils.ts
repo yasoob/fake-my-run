@@ -14,8 +14,13 @@ export function haversineDistance(
   const Δφ = toRad(lat2 - lat1),
     Δλ = toRad(lon2 - lon1);
 
-  const a =
-    Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2;
+  const a = Math.min(
+    1,
+    Math.max(
+      0,
+      Math.sin(Δφ / 2) ** 2 + Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) ** 2
+    )
+  );
   return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
 }
 

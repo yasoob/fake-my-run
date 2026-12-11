@@ -17,6 +17,9 @@ export interface FitActivityInput {
   points: FitTrackPoint[];
   totalDistanceMeters: number;
   totalAscentMeters: number;
+  manufacturerId?: number;
+  productId?: number;
+  productName?: string;
 }
 
 const FIT_HEADER_SIZE = 14;
@@ -35,6 +38,7 @@ const FIT_SINT32_MAX_VALID = 0x7ffffffe;
 const BASE_TYPE = {
   ENUM: 0x00,
   UINT8: 0x02,
+  STRING: 0x07,
   UINT16: 0x84,
   SINT32: 0x85,
   UINT32: 0x86,
@@ -111,6 +115,21 @@ class FitWriter {
     this.ensure(4);
     this.view.setInt32(this.offset, value | 0, true);
     this.offset += 4;
+  }
+
+  writeString(value: string, byteLength: number): void {
+    if (byteLength <= 0) return;
+    this.ensure(byteLength);
+    const encoded = new TextEncoder().encode(value);
+    let copyLen = Math.min(encoded.length, byteLength - 1);
+    if (copyLen < encoded.length) {
+      while (copyLen > 0 && (encoded[copyLen] & 0xc0) === 0x80) {
+        copyLen -= 1;
+      }
+    }
+    this.buf.set(encoded.subarray(0, copyLen), this.offset);
+    this.buf.fill(0, this.offset + copyLen, this.offset + byteLength);
+    this.offset += byteLength;
   }
 
   writeDefinition(
@@ -356,14 +375,29 @@ export function encodeFitActivity(input: FitActivityInput): Uint8Array {
 
   const writer = new FitWriter(256 + points.length * 24);
 
+  const productName = input.productName?.trim() || undefined;
+  const productNameByteLen = productName
+    ? Math.min(32, new TextEncoder().encode(productName).length + 1)
+    : 0;
+  const fileIdFields: readonly FieldDef[] =
+    productNameByteLen > 0
+      ? [
+          ...FILE_ID_FIELDS,
+          { num: 8, size: productNameByteLen, baseType: BASE_TYPE.STRING },
+        ]
+      : FILE_ID_FIELDS;
+
   // Local 0: file_id (global 0)
-  writer.writeDefinition(0, GLOBAL_MSG.FILE_ID, FILE_ID_FIELDS);
+  writer.writeDefinition(0, GLOBAL_MSG.FILE_ID, fileIdFields);
   writer.writeDataHeader(0);
   writer.writeUint8(4); // type = activity
-  writer.writeUint16(1); // manufacturer = Garmin
-  writer.writeUint16(3869); // product = Forerunner 255
+  writer.writeUint16(input.manufacturerId ?? 1);
+  writer.writeUint16(input.productId ?? 4257);
   writer.writeUint32(serialNumber);
   writer.writeUint32(startFitTs);
+  if (productName && productNameByteLen > 0) {
+    writer.writeString(productName, productNameByteLen);
+  }
 
   // Local 1: event (global 21) - timer start
   writer.writeDefinition(1, GLOBAL_MSG.EVENT, EVENT_FIELDS);

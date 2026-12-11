@@ -73,7 +73,8 @@ export function LocationSearch({
     <div ref={containerRef} className="relative w-full">
       <div className="relative">
         <svg
-          className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400"
+          aria-hidden="true"
+          className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500"
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -87,6 +88,7 @@ export function LocationSearch({
         </svg>
         <input
           type="text"
+          aria-label="Search location"
           value={query}
           onChange={(e) => handleInput(e.target.value)}
           placeholder={placeholder}

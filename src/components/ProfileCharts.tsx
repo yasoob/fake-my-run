@@ -8,6 +8,7 @@ import {
   Tooltip,
 } from "recharts";
 import {
+  DEFAULT_REALISM,
   FEET_PER_METER,
   KM_PER_MILE,
   SPORT_CONFIGS,
@@ -16,16 +17,21 @@ import {
   formatPaceMinPerKm,
   formatPaceOrSpeed,
   paceToSpeedKmh,
+  type PacingStrategy,
+  type RealismSettings,
   type SportType,
   type UnitSystem,
 } from "../lib/activity";
-import { calculateVariablePace } from "../lib/utils";
+import { simulateTrackPoints } from "../lib/trackSimulation";
+import { haversineDistance } from "../lib/utils";
+
+const CHART_EPOCH = new Date(0);
 
 interface ProfileChartsProps {
   coords: [number, number][];
   pace: number;
-  paceVariability: number;
-  distanceTotal: number;
+  realism: RealismSettings;
+  distanceTotal?: number;
   elevations: number[];
   units?: UnitSystem;
   sport?: SportType;
@@ -33,7 +39,6 @@ interface ProfileChartsProps {
 
 interface ElevationChartProps {
   coords: [number, number][];
-  distanceTotal: number;
   elevations: number[];
   units: UnitSystem;
 }
@@ -42,7 +47,8 @@ interface PaceChartProps {
   coords: [number, number][];
   pace: number;
   paceVariability: number;
-  distanceTotal: number;
+  pacingStrategy: PacingStrategy;
+  elevationAdjustedPace: boolean;
   elevations: number[];
   units: UnitSystem;
   sport: SportType;
@@ -81,7 +87,7 @@ const CustomTooltip: React.FC<CustomTooltipProps> = ({
   return (
     <div className="bg-white p-2 border rounded shadow-lg">
       <p className="text-sm font-medium">
-        {`Distance: ${Number(label ?? 0).toFixed(1)} ${distUnit}`}
+        {`Distance: ${Number(label ?? 0).toFixed(2)} ${distUnit}`}
       </p>
       {payload.map((entry, index) => {
         const numericValue = Number(entry.value ?? 0);
@@ -117,7 +123,7 @@ function formatPaceTick(minutesPerUnit: number): string {
 }
 
 const ElevationChart = memo<ElevationChartProps>(
-  ({ coords, distanceTotal, elevations, units }) => {
+  ({ coords, elevations, units }) => {
     const n = coords.length;
     const hasData = n >= 2 && elevations.length === n;
     const distUnit = units === "imperial" ? "mi" : "km";
@@ -139,16 +145,22 @@ const ElevationChart = memo<ElevationChartProps>(
         return { elevationChartData: dummyData, elevationGainMeters: 125 };
       }
 
-      const data = coords.map((_, i) => ({
-        distance: ((distanceTotal / distDivisor) * i) / (n - 1),
-        elevation: elevations[i] * elevScale,
-      }));
+      let cumulativeMeters = 0;
+      const data = coords.map((coord, i) => {
+        if (i > 0) {
+          cumulativeMeters += haversineDistance(coords[i - 1], coord);
+        }
+        return {
+          distance: cumulativeMeters / distDivisor,
+          elevation: elevations[i] * elevScale,
+        };
+      });
 
       return {
         elevationChartData: data,
         elevationGainMeters: calculateElevationGain(elevations),
       };
-    }, [coords, distanceTotal, elevations, hasData, n, units, distDivisor, elevScale]);
+    }, [coords, elevations, hasData, units, distDivisor, elevScale]);
 
     return (
       <div style={{ height: "200px", width: "100%" }}>
@@ -164,7 +176,9 @@ const ElevationChart = memo<ElevationChartProps>(
           <LineChart data={elevationChartData}>
             <XAxis
               dataKey="distance"
-              tickFormatter={(value: number) => `${value.toFixed(1)} ${distUnit}`}
+              type="number"
+              domain={["dataMin", "dataMax"]}
+              tickFormatter={(val: number) => `${val.toFixed(1)} ${distUnit}`}
               axisLine={false}
               tickLine={false}
               tick={{ fill: "#666", fontSize: 12 }}
@@ -175,7 +189,10 @@ const ElevationChart = memo<ElevationChartProps>(
               tickLine={false}
               tick={{ fill: "#666", fontSize: 12 }}
             />
-            <Tooltip content={<CustomTooltip units={units} sport="running" />} />
+            <Tooltip
+              labelFormatter={(val) => `${Number(val).toFixed(2)} ${distUnit}`}
+              content={<CustomTooltip units={units} sport="running" />}
+            />
             <Line
               type="monotone"
               dataKey="elevation"
@@ -191,7 +208,16 @@ const ElevationChart = memo<ElevationChartProps>(
 );
 
 const PaceChart = memo<PaceChartProps>(
-  ({ coords, pace, paceVariability, distanceTotal, elevations, units, sport }) => {
+  ({
+    coords,
+    pace,
+    paceVariability,
+    pacingStrategy,
+    elevationAdjustedPace,
+    elevations,
+    units,
+    sport,
+  }) => {
     const n = coords.length;
     const hasData = n >= 2 && elevations.length === n;
     const isSpeedMetric = SPORT_CONFIGS[sport].metricKind === "speed";
@@ -221,24 +247,37 @@ const PaceChart = memo<PaceChartProps>(
         });
       }
 
-      const variablePaces = calculateVariablePace(
+      const simulated = simulateTrackPoints(
         coords,
+        elevations,
+        CHART_EPOCH,
         pace,
-        paceVariability
+        sport,
+        {
+          ...DEFAULT_REALISM,
+          paceVariability,
+          pacingStrategy,
+          elevationAdjustedPace,
+          gpsJitterMeters: 0,
+          includeHeartRate: false,
+          includeCadence: false,
+        }
       );
 
-      return coords.map((_, i) => ({
-        distance: ((distanceTotal / distDivisor) * i) / (n - 1),
-        [dataKey]: toDisplayValue(variablePaces[i]),
+      return simulated.map((pt) => ({
+        distance: pt.cumulativeDistanceMeters / distDivisor,
+        [dataKey]: toDisplayValue(pt.paceMinPerKm),
       }));
     }, [
       coords,
+      elevations,
       pace,
       paceVariability,
-      distanceTotal,
+      pacingStrategy,
+      elevationAdjustedPace,
       hasData,
-      n,
       units,
+      sport,
       isSpeedMetric,
       distDivisor,
       dataKey,
@@ -259,7 +298,9 @@ const PaceChart = memo<PaceChartProps>(
           <LineChart data={chartData}>
             <XAxis
               dataKey="distance"
-              tickFormatter={(value: number) => `${value.toFixed(1)} ${distUnit}`}
+              type="number"
+              domain={["dataMin", "dataMax"]}
+              tickFormatter={(val: number) => `${val.toFixed(1)} ${distUnit}`}
               axisLine={false}
               tickLine={false}
               tick={{ fill: "#666", fontSize: 12 }}
@@ -272,7 +313,10 @@ const PaceChart = memo<PaceChartProps>(
               tickLine={false}
               tick={{ fill: "#666", fontSize: 12 }}
             />
-            <Tooltip content={<CustomTooltip units={units} sport={sport} />} />
+            <Tooltip
+              labelFormatter={(val) => `${Number(val).toFixed(2)} ${distUnit}`}
+              content={<CustomTooltip units={units} sport={sport} />}
+            />
             <Line
               type="monotone"
               dataKey={dataKey}
@@ -290,8 +334,7 @@ const PaceChart = memo<PaceChartProps>(
 const ProfileCharts: React.FC<ProfileChartsProps> = ({
   coords,
   pace,
-  paceVariability,
-  distanceTotal,
+  realism,
   elevations,
   units = "metric",
   sport = "running",
@@ -313,8 +356,9 @@ const ProfileCharts: React.FC<ProfileChartsProps> = ({
       <PaceChart
         coords={coords}
         pace={pace}
-        paceVariability={paceVariability}
-        distanceTotal={distanceTotal}
+        paceVariability={realism.paceVariability}
+        pacingStrategy={realism.pacingStrategy}
+        elevationAdjustedPace={realism.elevationAdjustedPace}
         elevations={elevations}
         units={units}
         sport={sport}
@@ -322,7 +366,6 @@ const ProfileCharts: React.FC<ProfileChartsProps> = ({
 
       <ElevationChart
         coords={coords}
-        distanceTotal={distanceTotal}
         elevations={elevations}
         units={units}
       />

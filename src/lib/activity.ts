@@ -3,9 +3,78 @@ import { haversineDistance } from "./utils";
 export type SportType = "running" | "cycling" | "walking" | "hiking";
 export type UnitSystem = "metric" | "imperial";
 export type DrawMode = "manual" | "circle" | "heart" | "star";
+export type PacingStrategy = "even" | "negative" | "positive";
+
+export type FitDeviceId =
+  | "garmin-forerunner-265"
+  | "garmin-fenix-7"
+  | "garmin-edge-540"
+  | "coros-pace-3"
+  | "wahoo-elemnt-bolt"
+  | "polar-vantage-v3"
+  | "suunto-race";
+
+export interface FitDeviceConfig {
+  id: FitDeviceId;
+  label: string;
+  manufacturerId: number;
+  productId: number;
+  productName?: string;
+}
+
+export const FIT_DEVICES: Record<FitDeviceId, FitDeviceConfig> = {
+  "garmin-forerunner-265": {
+    id: "garmin-forerunner-265",
+    label: "Garmin Forerunner 265",
+    manufacturerId: 1,
+    productId: 4257,
+  },
+  "garmin-fenix-7": {
+    id: "garmin-fenix-7",
+    label: "Garmin fēnix 7",
+    manufacturerId: 1,
+    productId: 3906,
+  },
+  "garmin-edge-540": {
+    id: "garmin-edge-540",
+    label: "Garmin Edge 540",
+    manufacturerId: 1,
+    productId: 4061,
+  },
+  "coros-pace-3": {
+    id: "coros-pace-3",
+    label: "COROS PACE 3",
+    manufacturerId: 294,
+    productId: 804,
+    productName: "COROS PACE 3",
+  },
+  "wahoo-elemnt-bolt": {
+    id: "wahoo-elemnt-bolt",
+    label: "Wahoo ELEMNT BOLT",
+    manufacturerId: 32,
+    productId: 31,
+    productName: "Wahoo ELEMNT BOLT",
+  },
+  "polar-vantage-v3": {
+    id: "polar-vantage-v3",
+    label: "Polar Vantage V3",
+    manufacturerId: 123,
+    productId: 263,
+    productName: "Polar Vantage V3",
+  },
+  "suunto-race": {
+    id: "suunto-race",
+    label: "Suunto Race",
+    manufacturerId: 23,
+    productId: 60,
+    productName: "Suunto Race",
+  },
+};
 
 export interface RealismSettings {
   paceVariability: number;
+  pacingStrategy: PacingStrategy;
+  fitDevice: FitDeviceId;
   elevationAdjustedPace: boolean;
   gpsJitterMeters: number;
   includeHeartRate: boolean;
@@ -29,6 +98,7 @@ export interface SportConfig {
   defaultCadence: number;
   cadenceUnit: "spm" | "rpm";
   cadenceRange: [number, number];
+  defaultFitDevice: FitDeviceId;
 }
 
 export const SPORT_CONFIGS: Record<SportType, SportConfig> = {
@@ -47,6 +117,7 @@ export const SPORT_CONFIGS: Record<SportType, SportConfig> = {
     defaultCadence: 170,
     cadenceUnit: "spm",
     cadenceRange: [140, 200],
+    defaultFitDevice: "garmin-forerunner-265",
   },
   cycling: {
     id: "cycling",
@@ -63,6 +134,7 @@ export const SPORT_CONFIGS: Record<SportType, SportConfig> = {
     defaultCadence: 85,
     cadenceUnit: "rpm",
     cadenceRange: [50, 120],
+    defaultFitDevice: "garmin-edge-540",
   },
   walking: {
     id: "walking",
@@ -79,6 +151,7 @@ export const SPORT_CONFIGS: Record<SportType, SportConfig> = {
     defaultCadence: 115,
     cadenceUnit: "spm",
     cadenceRange: [80, 145],
+    defaultFitDevice: "garmin-forerunner-265",
   },
   hiking: {
     id: "hiking",
@@ -95,11 +168,14 @@ export const SPORT_CONFIGS: Record<SportType, SportConfig> = {
     defaultCadence: 110,
     cadenceUnit: "spm",
     cadenceRange: [75, 140],
+    defaultFitDevice: "garmin-forerunner-265",
   },
 };
 
 export const DEFAULT_REALISM: RealismSettings = {
   paceVariability: 10,
+  pacingStrategy: "even",
+  fitDevice: "garmin-forerunner-265",
   elevationAdjustedPace: true,
   gpsJitterMeters: 1.5,
   includeHeartRate: true,

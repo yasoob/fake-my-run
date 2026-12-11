@@ -9,6 +9,7 @@ export type AnalyticsEventName =
   | "select_sport"
   | "apply_distance_preset"
   | "toggle_markers"
+  | "toggle_auto_snap"
   | "clear_markers"
   | "save_access_token"
   | "reset_access_token"

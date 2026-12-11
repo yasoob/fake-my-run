@@ -2,6 +2,7 @@ export type AnalyticsEventName =
   | "download_gpx"
   | "download_fit"
   | "download_overlay_png"
+  | "download_overlay_video"
   | "open_overlay_modal"
   | "align_path_to_road"
   | "align_path_error"

@@ -46,6 +46,7 @@ export interface OverlayRenderConfig {
   showDate: boolean;
   backgroundImage?: OverlayBackgroundImage | null;
   photoDim?: number;
+  routeProgress?: number;
 }
 
 export interface CanvasDimensions {
@@ -217,6 +218,63 @@ export function projectRouteToBox(
     x: offsetX + (x - minPx) * scale,
     y: offsetY + (y - minPy) * scale,
   }));
+}
+
+export function sliceProjectedRoute(
+  points: ProjectedPoint[],
+  progress: number
+): ProjectedPoint[] {
+  if (points.length === 0) {
+    return [];
+  }
+  if (!Number.isFinite(progress) || progress >= 1 || points.length === 1) {
+    return points.slice();
+  }
+  if (progress <= 0) {
+    return [points[0]];
+  }
+
+  const segmentLengths: number[] = [];
+  let totalLength = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const dx = points[i].x - points[i - 1].x;
+    const dy = points[i].y - points[i - 1].y;
+    const segLen = Math.hypot(dx, dy);
+    segmentLengths.push(segLen);
+    totalLength += segLen;
+  }
+
+  if (totalLength <= 0) {
+    return [points[0]];
+  }
+
+  const targetLen = totalLength * Math.min(1, Math.max(0, progress));
+  const result: ProjectedPoint[] = [points[0]];
+  let accumulated = 0;
+
+  for (let i = 0; i < segmentLengths.length; i += 1) {
+    const segLen = segmentLengths[i];
+    if (segLen <= 0) {
+      continue;
+    }
+
+    if (accumulated + segLen < targetLen) {
+      accumulated += segLen;
+      result.push(points[i + 1]);
+    } else {
+      const remaining = targetLen - accumulated;
+      const t = remaining / segLen;
+      const start = points[i];
+      const end = points[i + 1];
+      result.push({
+        x: start.x + (end.x - start.x) * t,
+        y: start.y + (end.y - start.y) * t,
+      });
+      break;
+    }
+  }
+
+  return result;
 }
 
 function normalizeHex(color: string): string {
@@ -630,7 +688,9 @@ function drawRouteSilhouette(
   accent: string,
   palette: ThemePalette,
   strokeWidth: number,
-  underlayColor?: string
+  underlayColor?: string,
+  routeProgress?: number,
+  theme?: OverlayTheme
 ): void {
   if (coords.length < 2) {
     return;
@@ -650,50 +710,125 @@ function drawRouteSilhouette(
   ctx.lineJoin = "round";
   ctx.lineCap = "round";
 
-  const tracePath = () => {
+  const tracePoints = (pts: ProjectedPoint[]) => {
     ctx.beginPath();
-    ctx.moveTo(points[0].x, points[0].y);
-    for (let i = 1; i < points.length; i += 1) {
-      ctx.lineTo(points[i].x, points[i].y);
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i += 1) {
+      ctx.lineTo(pts[i].x, pts[i].y);
     }
   };
 
-  if (underlayColor) {
-    ctx.lineWidth = strokeWidth + 6;
-    ctx.strokeStyle = underlayColor;
-    ctx.shadowColor = "transparent";
-    ctx.shadowBlur = 0;
-    tracePath();
+  const isPartial =
+    routeProgress !== undefined &&
+    Number.isFinite(routeProgress) &&
+    routeProgress < 1;
+
+  if (!isPartial) {
+    if (underlayColor) {
+      ctx.lineWidth = strokeWidth + 6;
+      ctx.strokeStyle = underlayColor;
+      ctx.shadowColor = "transparent";
+      ctx.shadowBlur = 0;
+      tracePoints(points);
+      ctx.stroke();
+    }
+
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = accent;
+    ctx.shadowColor = palette.routeShadowColor;
+    ctx.shadowBlur = palette.routeShadowBlur;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = palette.routeShadowOffsetY;
+
+    tracePoints(points);
+    ctx.stroke();
+
+    // Start dot
+    const start = points[0];
+    ctx.beginPath();
+    ctx.arc(start.x, start.y, markerRadius, 0, Math.PI * 2);
+    ctx.fillStyle = accent;
+    ctx.fill();
+
+    // Finish ring
+    const end = points[points.length - 1];
+    const finishRadius = Math.round(markerRadius * 1.15);
+    ctx.beginPath();
+    ctx.arc(end.x, end.y, finishRadius, 0, Math.PI * 2);
+    ctx.fillStyle = palette.markerContrast;
+    ctx.fill();
+    ctx.lineWidth = Math.max(4, Math.round(strokeWidth * 0.45));
+    ctx.strokeStyle = accent;
+    ctx.stroke();
+
+    ctx.restore();
+    return;
+  }
+
+  // Subtle full-route ghost guide underneath so the viewer sees the shape filling in
+  ctx.lineWidth = strokeWidth;
+  ctx.strokeStyle =
+    theme === "light"
+      ? "rgba(17, 24, 39, 0.14)"
+      : "rgba(255, 255, 255, 0.18)";
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
+  tracePoints(points);
+  ctx.stroke();
+
+  const activePoints = sliceProjectedRoute(points, Math.max(0, routeProgress));
+
+  if (activePoints.length >= 2) {
+    if (underlayColor) {
+      ctx.lineWidth = strokeWidth + 6;
+      ctx.strokeStyle = underlayColor;
+      ctx.shadowColor = "transparent";
+      ctx.shadowBlur = 0;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      tracePoints(activePoints);
+      ctx.stroke();
+    }
+
+    ctx.lineWidth = strokeWidth;
+    ctx.strokeStyle = accent;
+    ctx.shadowColor = palette.routeShadowColor;
+    ctx.shadowBlur = palette.routeShadowBlur;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = palette.routeShadowOffsetY;
+    tracePoints(activePoints);
     ctx.stroke();
   }
 
-  ctx.lineWidth = strokeWidth;
-  ctx.strokeStyle = accent;
-  ctx.shadowColor = palette.routeShadowColor;
-  ctx.shadowBlur = palette.routeShadowBlur;
-  ctx.shadowOffsetX = 0;
-  ctx.shadowOffsetY = palette.routeShadowOffsetY;
-
-  tracePath();
-  ctx.stroke();
-
   // Start dot
   const start = points[0];
+  ctx.shadowColor = "transparent";
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 0;
   ctx.beginPath();
   ctx.arc(start.x, start.y, markerRadius, 0, Math.PI * 2);
   ctx.fillStyle = accent;
   ctx.fill();
 
-  // Finish ring
-  const end = points[points.length - 1];
-  const finishRadius = Math.round(markerRadius * 1.15);
+  // Moving runner beacon at the active tip
+  const tip = activePoints[activePoints.length - 1];
   ctx.beginPath();
-  ctx.arc(end.x, end.y, finishRadius, 0, Math.PI * 2);
+  ctx.arc(tip.x, tip.y, markerRadius * 1.8, 0, Math.PI * 2);
+  ctx.fillStyle = hexToRgba(accent, 0.3);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, markerRadius * 1.15, 0, Math.PI * 2);
   ctx.fillStyle = palette.markerContrast;
   ctx.fill();
-  ctx.lineWidth = Math.max(4, Math.round(strokeWidth * 0.45));
-  ctx.strokeStyle = accent;
-  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(tip.x, tip.y, markerRadius * 0.8, 0, Math.PI * 2);
+  ctx.fillStyle = accent;
+  ctx.fill();
 
   ctx.restore();
 }
@@ -1046,7 +1181,9 @@ function renderStickerLayout(
       resolveVisibleAccent(config.theme, config.accent),
       palette,
       strokeWidth,
-      config.theme === "photo" ? "rgba(0, 0, 0, 0.72)" : undefined
+      config.theme === "photo" ? "rgba(0, 0, 0, 0.72)" : undefined,
+      config.routeProgress,
+      config.theme
     );
   }
 }
@@ -1129,7 +1266,9 @@ function renderStoryLayout(
       resolveVisibleAccent(config.theme, config.accent),
       palette,
       strokeWidth,
-      config.theme === "photo" ? "rgba(0, 0, 0, 0.72)" : undefined
+      config.theme === "photo" ? "rgba(0, 0, 0, 0.72)" : undefined,
+      config.routeProgress,
+      config.theme
     );
   }
 
@@ -1213,7 +1352,9 @@ function renderSquareLayout(
       resolveVisibleAccent(config.theme, config.accent),
       palette,
       Math.max(8, Math.round(width * 0.011)),
-      config.theme === "photo" ? "rgba(0, 0, 0, 0.72)" : undefined
+      config.theme === "photo" ? "rgba(0, 0, 0, 0.72)" : undefined,
+      config.routeProgress,
+      config.theme
     );
     drawDividerLine(ctx, padX, metricsTopY - 24, width - padX, metricsTopY - 24, palette.dividerColor, 2);
   }
@@ -1409,7 +1550,10 @@ function renderPhotoFeedCardStrip(
       { x: routeBoxX, y: routeBoxY, width: routeBoxWidth, height: routeBoxHeight, padding: 16 },
       visibleAccent,
       stripPalette,
-      7
+      7,
+      undefined,
+      config.routeProgress,
+      config.theme
     );
   }
 }
@@ -1593,7 +1737,10 @@ function renderFeedCardLayout(
     { x: innerX, y: cursorY, width: innerW, height: mapH, padding: 36 },
     visibleAccent,
     cardPalette,
-    Math.max(9, Math.round(width * 0.011))
+    Math.max(9, Math.round(width * 0.011)),
+    undefined,
+    config.routeProgress,
+    config.theme
   );
 }
 

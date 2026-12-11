@@ -11,6 +11,7 @@ import {
   projectRouteToBox,
   renderStatsOverlay,
   resolveVisibleAccent,
+  sliceProjectedRoute,
   type OverlayRenderConfig,
 } from "../overlayRenderer";
 
@@ -794,6 +795,175 @@ describe("renderStatsOverlay", () => {
           (t) => t.includes(config.sportLabel) && t.includes(config.paceText)
         )
       ).toBe(false);
+    }
+  });
+});
+
+describe("sliceProjectedRoute", () => {
+  test("handles empty, single-point, and boundary progress values", () => {
+    expect(sliceProjectedRoute([], 0.5)).toEqual([]);
+
+    const single = [{ x: 10, y: 20 }];
+    expect(sliceProjectedRoute(single, 0)).toEqual(single);
+    expect(sliceProjectedRoute(single, 0.5)).toEqual(single);
+    expect(sliceProjectedRoute(single, 1)).toEqual(single);
+
+    const line = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+    ];
+    expect(sliceProjectedRoute(line, 0)).toEqual([{ x: 0, y: 0 }]);
+    expect(sliceProjectedRoute(line, -0.5)).toEqual([{ x: 0, y: 0 }]);
+
+    const full = sliceProjectedRoute(line, 1);
+    expect(full).toEqual(line);
+    expect(full).not.toBe(line);
+    expect(sliceProjectedRoute(line, 1.5)).toEqual(line);
+  });
+
+  test("interpolates exact vertices and partial tips along multi-segment routes", () => {
+    // 2 segments of length 100 each (total length = 200)
+    const route = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ];
+
+    expect(sliceProjectedRoute(route, 0.25)).toEqual([
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+    ]);
+
+    expect(sliceProjectedRoute(route, 0.5)).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+    ]);
+
+    expect(sliceProjectedRoute(route, 0.75)).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 50 },
+    ]);
+  });
+
+  test("handles degenerate zero-length routes and duplicate vertices safely", () => {
+    const collapsed = [
+      { x: 42, y: 42 },
+      { x: 42, y: 42 },
+      { x: 42, y: 42 },
+    ];
+    expect(sliceProjectedRoute(collapsed, 0.5)).toEqual([{ x: 42, y: 42 }]);
+
+    const withDuplicate = [
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+    ];
+    expect(sliceProjectedRoute(withDuplicate, 0.5)).toEqual([
+      { x: 0, y: 0 },
+      { x: 50, y: 0 },
+    ]);
+  });
+});
+
+describe("renderStatsOverlay routeProgress", () => {
+  test("produces identical canvas calls when routeProgress is omitted vs 1", () => {
+    for (const layout of ["sticker", "story", "square", "card"] as const) {
+      const omitted = createMockCanvas();
+      const full = createMockCanvas();
+
+      renderStatsOverlay(
+        omitted.canvas,
+        createSampleConfig({ layout, theme: "dark" })
+      );
+      renderStatsOverlay(
+        full.canvas,
+        createSampleConfig({ layout, theme: "dark", routeProgress: 1 })
+      );
+
+      const normalizeCalls = (calls: typeof omitted.calls) =>
+        calls.map(({ fillStyle, ...rest }) => ({
+          ...rest,
+          fillStyle:
+            typeof fillStyle === "object" && fillStyle !== null
+              ? "[gradient]"
+              : fillStyle,
+        }));
+
+      expect(normalizeCalls(full.calls)).toEqual(normalizeCalls(omitted.calls));
+      expect(full.gradientStops).toEqual(omitted.gradientStops);
+    }
+  });
+
+  test("renders ghost guide, active trace, and moving runner beacon for partial routeProgress", () => {
+    const darkPartial = createMockCanvas();
+    renderStatsOverlay(
+      darkPartial.canvas,
+      createSampleConfig({
+        layout: "sticker",
+        theme: "dark",
+        accent: "#FC4C02",
+        routeProgress: 0.5,
+      })
+    );
+
+    const darkStrokes = darkPartial.calls.filter((c) => c.method === "stroke");
+    expect(
+      darkStrokes.some((c) => c.strokeStyle === "rgba(255, 255, 255, 0.18)")
+    ).toBe(true);
+    expect(darkStrokes.some((c) => c.strokeStyle === "#FC4C02")).toBe(true);
+
+    const darkFills = darkPartial.calls.filter((c) => c.method === "fill");
+    expect(
+      darkFills.some((c) => c.fillStyle === "rgba(252, 76, 2, 0.3)")
+    ).toBe(true);
+    // Start dot + 3 beacon circles (outer halo, contrast ring, core dot)
+    const darkArcs = darkPartial.calls.filter((c) => c.method === "arc");
+    expect(darkArcs).toHaveLength(4);
+
+    const lightPartial = createMockCanvas();
+    renderStatsOverlay(
+      lightPartial.canvas,
+      createSampleConfig({
+        layout: "card",
+        theme: "light",
+        accent: "#FC4C02",
+        routeProgress: 0.5,
+      })
+    );
+    expect(
+      lightPartial.calls.some(
+        (c) =>
+          c.method === "stroke" && c.strokeStyle === "rgba(17, 24, 39, 0.14)"
+      )
+    ).toBe(true);
+  });
+
+  test("handles routeProgress: 0 with ghost guide and beacon at start across all layouts", () => {
+    for (const layout of ["sticker", "story", "square", "card"] as const) {
+      const setup = createMockCanvas();
+      renderStatsOverlay(
+        setup.canvas,
+        createSampleConfig({
+          layout,
+          theme: "dark",
+          accent: "#FC4C02",
+          routeProgress: 0,
+        })
+      );
+
+      expect(
+        setup.calls.some(
+          (c) =>
+            c.method === "stroke" &&
+            c.strokeStyle === "rgba(255, 255, 255, 0.18)"
+        )
+      ).toBe(true);
+      expect(
+        setup.calls.some(
+          (c) => c.method === "fill" && c.fillStyle === "rgba(252, 76, 2, 0.3)"
+        )
+      ).toBe(true);
     }
   });
 });

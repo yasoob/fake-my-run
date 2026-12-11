@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
-import { Download, ImagePlus, X } from "lucide-react";
+import { Download, Film, ImagePlus, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -32,6 +32,10 @@ import {
   type OverlayRenderConfig,
   type OverlayTheme,
 } from "../lib/overlayRenderer";
+import {
+  exportOverlayVideoBlob,
+  isOverlayVideoSupported,
+} from "../lib/overlayVideo";
 import { trackEvent } from "../lib/gtag";
 
 export interface OverlayDialogProps {
@@ -119,7 +123,11 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
   );
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
+  const [isExportingVideo, setIsExportingVideo] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
   const [exportError, setExportError] = useState<string | null>(null);
+  const videoAbortRef = useRef<AbortController | null>(null);
+  const videoSupported = useMemo(() => isOverlayVideoSupported(), []);
 
   const revokeUrl = (ref: React.MutableRefObject<string | null>) => {
     if (ref.current) {
@@ -130,11 +138,18 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
 
   useEffect(() => {
     return () => {
+      videoAbortRef.current?.abort();
       photoLoadIdRef.current += 1;
       revokeUrl(pendingPhotoUrlRef);
       revokeUrl(photoUrlRef);
     };
   }, []);
+
+  useEffect(() => {
+    if (!open) {
+      videoAbortRef.current?.abort();
+    }
+  }, [open]);
 
   useEffect(() => {
     setCustomDistanceInput(units === "imperial" ? "3.1" : "5.0");
@@ -309,7 +324,12 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
   }, [open, canvasEl, renderConfig]);
 
   const isDownloadDisabled =
-    isExporting || isLoadingPhoto || (theme === "photo" && !photoImage);
+    isExporting ||
+    isExportingVideo ||
+    isLoadingPhoto ||
+    (theme === "photo" && !photoImage);
+
+  const isVideoDisabled = isDownloadDisabled || !effectiveShowRoute;
 
   const downloadButtonLabel = isExporting
     ? "Exporting…"
@@ -353,6 +373,73 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
       );
     } finally {
       setIsExporting(false);
+    }
+  };
+
+  const handleDownloadVideo = async () => {
+    if (isVideoDisabled || !videoSupported) return;
+
+    const controller = new AbortController();
+    videoAbortRef.current = controller;
+    setIsExportingVideo(true);
+    setVideoProgress(0);
+    setExportError(null);
+
+    const snapshotConfig = renderConfig;
+    const snapshotDistance = effectiveDistanceMeters;
+    const snapshotDuration = effectiveDurationSeconds;
+    const snapshotTitle = title.trim() || sportConfig.defaultName;
+
+    try {
+      const { blob, extension } = await exportOverlayVideoBlob({
+        baseConfig: snapshotConfig,
+        totalDistanceMeters: snapshotDistance,
+        totalDurationSeconds: snapshotDuration,
+        units,
+        onProgress: setVideoProgress,
+        signal: controller.signal,
+      });
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeName = snapshotTitle
+        .replace(/[^a-z0-9]/gi, "_")
+        .toLowerCase();
+      a.href = url;
+      a.download = `${safeName}-replay.${extension}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      trackEvent("download_overlay_video", {
+        layout: snapshotConfig.layout,
+        theme: snapshotConfig.theme,
+        accent: snapshotConfig.accent,
+        sport,
+        extension,
+        has_photo:
+          snapshotConfig.theme === "photo" &&
+          Boolean(snapshotConfig.backgroundImage),
+      });
+    } catch (err) {
+      if (
+        typeof err === "object" &&
+        err !== null &&
+        "name" in err &&
+        err.name === "AbortError"
+      ) {
+        return;
+      }
+      setExportError(
+        err instanceof Error ? err.message : "Failed to export replay video."
+      );
+    } finally {
+      if (videoAbortRef.current === controller) {
+        videoAbortRef.current = null;
+      }
+      setIsExportingVideo(false);
+      setVideoProgress(0);
     }
   };
 
@@ -649,15 +736,65 @@ const OverlayDialog: React.FC<OverlayDialogProps> = ({
               <p className="text-xs text-red-600">{exportError}</p>
             )}
 
-            <button
-              type="button"
-              onClick={handleDownloadPng}
-              disabled={isDownloadDisabled}
-              className="w-full inline-flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 px-4 rounded transition-colors hover:cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-red-600"
-            >
-              <Download className="w-4 h-4" />
-              {downloadButtonLabel}
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleDownloadPng}
+                disabled={isDownloadDisabled}
+                className="w-full inline-flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 px-4 rounded transition-colors hover:cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:bg-red-600"
+              >
+                <Download className="w-4 h-4" />
+                {downloadButtonLabel}
+              </button>
+
+              {(effectiveShowRoute || isExportingVideo) && videoSupported && (
+                isExportingVideo ? (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-gray-700 tabular-nums">
+                        Rendering video… {videoProgress}%
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => videoAbortRef.current?.abort()}
+                        className="min-h-7 px-2.5 py-1 rounded text-xs font-semibold border border-gray-300 bg-white text-gray-700 hover:border-red-400 hover:text-red-600 transition-colors hover:cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <div
+                      className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200"
+                      role="progressbar"
+                      aria-valuenow={videoProgress}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-label="Video export progress"
+                    >
+                      <div
+                        className="h-full bg-red-600 transition-[width] duration-100"
+                        style={{ width: `${videoProgress}%` }}
+                      />
+                    </div>
+                    {theme === "transparent" && (
+                      <p className="text-xs text-gray-500">
+                        Transparent overlays render on a solid backdrop for video
+                        playback.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleDownloadVideo}
+                    disabled={isVideoDisabled}
+                    className="w-full inline-flex items-center justify-center gap-2 bg-white border border-gray-300 text-gray-800 hover:border-red-400 hover:text-red-600 text-sm font-semibold py-2 px-4 rounded transition-colors hover:cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:hover:border-gray-300 disabled:hover:text-gray-800"
+                  >
+                    <Film className="w-4 h-4" />
+                    Export 5s Video
+                  </button>
+                )
+              )}
+            </div>
           </div>
         </div>
       </DialogContent>
